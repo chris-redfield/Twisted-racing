@@ -27,7 +27,16 @@
              "Sizes, as a share of 74,032 tris: details 33%, top 24.6%, armor 18%,",
              "legs 9.7%, weapon 8.9%, body 5.8%. The big mass takes the tintable `body`",
              "so a palette change reads on the figure, and the chest takes `accent` so it",
-             "stands off that mass."],
+             "stands off that mass.",
+             "",
+             "AND THE ROLES ARE CHOSEN FOR CONTRAST, not only for what the thing is.",
+             "The first mapping put both the legs and the sword rig on `metal` - 42% of",
+             "all faces on one flat mid-grey - and the first-person ASCII pass turned to",
+             "mush. Measured against the biome car, whose luminance runs p10 14 / p50 68 /",
+             "p90 146 and spends 6 of the ramp's 10 glyphs, the samurai ran p10 71 / p50 93",
+             "and spent 4. Nothing was DARK. So the legs take `dark` and the sword rig",
+             "`tyre`, the two near-blacks, to anchor the bottom of the range - the job the",
+             "car's tyres and glass do for it."],
 
   "parts": [
     {
@@ -41,8 +50,8 @@
         "top_mat@forearm":    "lamp",
         "top_mat@hand":       "lamp",
         "body_mat":           "tail",
-        "legs_mat":           "metal",
-        "weapon_mat":         "metal",
+        "legs_mat":           "dark",
+        "weapon_mat":         "tyre",
         "katana":             "lamp"
       }
     }

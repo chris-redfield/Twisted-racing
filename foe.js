@@ -839,7 +839,7 @@ function updateFoes(dt){
 const foePlans = new Map();       // chunk key -> [{key, x, y, a}]
 const foeLive = new Set();        // sentry keys that have a body right now
 const foeKilled = new Set();      // ...and the ones wrecked this run
-function clearFoeWorld(){ foeLive.clear(); foeKilled.clear(); foePlans.clear();
+function clearFoeWorld(){ samuraiDone = false; foeLive.clear(); foeKilled.clear(); foePlans.clear();
   if(typeof clearWalkWorld === 'function') clearWalkWorld(); }
 
 // Somewhere to stand on a block: its PAVEMENT, the band between the lot's edge
@@ -1240,6 +1240,59 @@ function walkRejoin(f, dt){
 }
 
 // the N key: forget the movers too
+// ======================================================= THE SAMURAI SQUAD
+// Four of them walking the first blocks of the city, placed where you come in
+// through the gate so the first thing the city shows you is not another sentry.
+//
+// They reuse the MOVERS' machinery wholesale - walkRing for the route, walkAt to
+// read a position out of the clock - because that is what already makes a
+// walking figure cost nothing: a mover on duty is not simulated, its position is
+// evaluated, and updateFoes skips think/collide/separate for anything with a
+// `route`. What makes them samurai rather than sentries is one field: `vox`.
+// foeMesh and bakeFoeSheet are keyed by SPRITEVOX name, so the second model
+// carries its own mesh and its own baked sheet with nothing else changed.
+//
+// They are placed ONCE, at the gate, and then live or die like any other body -
+// no chunk planner, because there are four of them in one place rather than a
+// population scattered down the whole city.
+let samuraiDone = false;
+function cityResetSamurai(){ samuraiDone = false; }
+function citySamurai(){
+  if(samuraiDone || !enemiesOn) return;
+  if(typeof CITY_SAMURAI === 'undefined' || !CITY_SAMURAI.ON) return;
+  if(typeof SPRITEVOX === 'undefined' || !SPRITEVOX || !SPRITEVOX[CITY_SAMURAI.VOX]) return;
+  const T = cityTarget();
+  // the chunk the gate sits in, and the one after it: the city's first blocks
+  const k0 = Math.floor(T.y/CITY_CH);
+  const rings = [];
+  for(const k of [k0, k0 - 1]) for(const side of [-1, 1]){
+    const ch = cityChunk(k, side);
+    if(!ch) continue;
+    for(const b of ch.blocks || []){
+      const r = walkRing(b);
+      if(r) rings.push({ r, ck: k + ':' + side,
+                         d: Math.hypot((b.x0 + b.x1)/2 - T.x, (b.y0 + b.y1)/2 - T.y) });
+    }
+  }
+  if(!rings.length) return;                       // city not built here yet; try again next frame
+  rings.sort((a, b) => a.d - b.d);
+  const pick = rings.slice(0, Math.max(1, CITY_SAMURAI.BLOCKS));
+  const rng = cityRng(hash3(k0, 7, CITY_SAMURAI.SEED)*4294967296);
+  for(let i = 0; i < CITY_SAMURAI.COUNT; i++){
+    const g = pick[i % pick.length];
+    const dir = rng.next() < 0.5 ? -1 : 1;
+    const rt = { loop:true, ring:g.r, spd:CITY_SAMURAI.SPD, span:dir,
+                 s0: rng.next()*g.r.per, t0: rng.next()*120,
+                 key: 'samurai:' + i, ck: g.ck, reason: 'samurai' };
+    const p = walkAt(rt, matchTime);
+    const f = spawnFoe(p.x, p.y, p.a, CITY_SAMURAI.VOX);
+    f.key = rt.key; f.ck = rt.ck; f.route = rt; f.reason = rt.reason;
+    f.phase = p.phase; f.walk = p.walk;
+    walkLive.add(rt.key);
+  }
+  samuraiDone = true;
+}
+
 function cityWalkersOff(){
   for(let i = foes.length - 1; i >= 0; i--) if(foes[i].route) foes.splice(i, 1);
   walkLive.clear();

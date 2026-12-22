@@ -797,6 +797,60 @@ const FOE_POP = {
 //
 // The only stateful part is being SHOT: a provoked mover leaves its schedule and
 // chases on the normal FOE_AI path, then rejoins the route when it gives up.
+// 3e-ii. THE FIRST-PERSON BUFFER'S RESOLUTION, and the SAMURAI SQUAD.
+// -----------------------------------------------------------------------------
+// RC_SCALE is the fraction of the pane the raycaster renders at. It has been 0.5
+// since the start - "half-res offscreen, blitted 2x: chunky on purpose" - and on
+// the walls and the road that chunk IS the look. It is not the look on a
+// FIGURE. Measured in voxel-model-viewer.html: at 0.5 the pane is 320x90, the
+// 22-unit samurai is drawn about 84x92 px and the ASCII pass folds that into
+// 2x3 cells, so the whole figure is ~28 characters tall and his armour is mush.
+// At 1.0 the pane is 640x180, he is ~185 px and ~60 characters, and the plates,
+// the kabuto and the blade all read. The user's call, from the viewer: "at 2x
+// the samurai is PERFECT".
+//
+// THE COST IS REAL, IT IS QUADRATIC, AND IT IS BIG. Measured ON FOOT in the
+// city, 300 frames, headless (raycast + game logic; the real blit is on top):
+//
+//     RC_SCALE 0.5   320x180    57,600 px   17.3 ms/frame
+//     RC_SCALE 1.0   640x360   230,400 px   52.3 ms/frame
+//
+// Three times the frame, and 52 ms is ~19 fps. Measure it FROM THE WALKER: the
+// raycaster is his view, so timing it from the car shows 2.8 vs 2.9 ms and
+// tells you nothing - a 4% difference across a 4x pixel count is the tell that
+// it was never running.
+//
+// Worth knowing before turning this up: on foot in the city the pane is already
+// PANE_FULL, so 0.5 is 320x180 - TALLER than the 320x90 the model viewer calls
+// 1x. The game's first-person view is not as coarse as the viewer's default
+// makes it look, and most of what a figure gains comes from FOE_VSC (already 4)
+// rather than from here.
+//
+// SO IT STAYS AT 0.5. The user's call once the cost was measured: "lets keep
+// the RC_SCALE at 0.5 then, so we don't suffer with that". 1.0 is a real option
+// and the code path is live - it is one number here and nothing else - but it
+// is not worth three times the frame for a figure the player mostly sees from
+// a car. Raise it if the budget ever allows.
+const RC_SCALE = 0.5;
+
+// The samurai himself. He is NOT a sentry variant: he is a second figure with
+// his own carve (tools/figures/samurai.json, from a Sketchfab FBX by way of
+// tools/fbx_skin.py), and foe.js already keys meshes and sheets by SPRITEVOX
+// name, so spawnFoe's `vox` argument is all it takes to field him.
+const CITY_SAMURAI = {
+  ON:     true,
+  VOX:    'samurai@144',  // the middle carve. 96 loses the lamellar banding at
+                          // this pane size and 192 is 28k faces for detail the
+                          // sheet bake cannot show - see HANDOFF's res ladder.
+  COUNT:     4,           // how many walk the first blocks of the city
+  BLOCKS:    6,           // ...spread over this many of the nearest blocks, so
+                          // they are a presence and not a conga line
+  SPD:    30.0,           // units/s round their block. FOE_WALK's movers run on
+                          // their own reasons and speeds; these just patrol.
+  SEED:   5521,           // their own stream, so adding them does not reshuffle
+                          // the movers or the standers (the FOE_POP.SEED rule)
+};
+
 const FOE_WALK = {
   ON:     true,    // false = no movers at all; the standing city is unaffected
   MEAN:      5,    // movers per block, on average. THE KNOB, and it is its own.

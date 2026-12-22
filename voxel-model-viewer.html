@@ -86,7 +86,8 @@
   <label>top zoom <input id="zoom" type="range" min="1" max="6" step="1" value="4"></label>
   <label>ASCII distance <input id="dist" type="range" min="0.3" max="2.5" step="0.05" value="0.45"></label>
   <label>ASCII <select id="amode"><option value="2">solid</option><option value="1">on black</option><option value="0">off (raw FP)</option></select></label>
-  <label title="pixels per world unit the FP sheet is baked at; the game's bakeFoeSheet uses 1">sprite res (vsc) <input id="vsc" type="range" min="1" max="4" step="1" value="1"><span id="vscN">1</span>x</label>
+  <label title="pixels per world unit the FP sheet is baked at; the game's bakeFoeSheet uses 1. Raise it WITH the FP buffer: at buffer 4x the figure is drawn ~370px tall, so vsc under about 12 is upscaling again.">sprite res (vsc) <input id="vsc" type="range" min="1" max="12" step="1" value="1"><span id="vscN">1</span>x</label>
+  <label title="size of the first-person BUFFER. 1x is the game (320x90, its 2P pane at half res). Above 1x is an inspection aid, NOT what ships.">FP buffer <select id="fpres"><option value="1">1x &mdash; the game (320x90)</option><option value="2">2x (640x180)</option><option value="3">3x (960x270)</option><option value="4">4x (1280x360)</option></select></label>
   <button id="pause">pause</button>
   <button id="bake">time bake</button>
   <span id="figbar" style="display:none; gap:8px 18px; flex-wrap:wrap; align-items:center;">
@@ -329,11 +330,21 @@ function frameCanvas(mesh, yaw, col, scale, ky, kz, shadow, opt){
 }
 
 // ---------------------------------------------------------------- ASCII (index.html asciiBlit)
-const RC_W=320, RC_H=90;                 // the game's P2 raycast frame (640x180 pane at half res)
+// THE FIRST-PERSON BUFFER, and the real ceiling on how defined this pane can be.
+// 320x90 is the GAME: its 2P raycast pane is 640x180 drawn at half res. At that
+// size, and at the default distance, the 22-unit samurai is drawn about 84x92 px
+// and the ASCII pass then folds that into 2x3 cells - so roughly 42 characters
+// across the whole frame. No sprite setting beats this: measured, vsc 4 already
+// hands the blit a 94x104 sprite for an 84x92 draw, i.e. 1:1, so there is
+// nothing left in the bake to recover. The ONLY way to more definition is more
+// buffer, which is what `fpres` is for - and anything above 1x is NO LONGER THE
+// GAME, it is an inspection aid, which is why it says so on the control.
+let RC_W=320, RC_H=90;
 const ASC_RAMP=' .:-=+*%#@', ASC_CW=2, ASC_CH=3, ASC_LIFT=2.6, ASC_SOLID=0.24;
 const ASC_LIGHT_R=120, ASC_LIGHT_WARM=60, ASC_LO=16, ASC_HI=100, ASC_GAMMA=1.0, LIGHTS_MIX=0.5;
 const ASC_BG=[11,8,16];
-const ascCols=RC_W/ASC_CW|0, ascRows=RC_H/ASC_CH|0, GW=8, GH=12;   // cell = 2*ASC_CW*PX wide at PX 2
+let ascCols=RC_W/ASC_CW|0, ascRows=RC_H/ASC_CH|0;
+const GW=8, GH=12;                                   // cell = 2*ASC_CW*PX wide at PX 2
 const rc=document.createElement('canvas'); rc.width=RC_W; rc.height=RC_H;
 const rcCtx=rc.getContext('2d', { willReadFrequently:true });
 let ascMask=null;
@@ -377,6 +388,14 @@ function asciiBlit(ctx, mode){
     }
   }
   ctx.putImageData(img,0,0);
+}
+
+// Resize the FP buffer and everything derived from it. 1x is the game.
+function setFpRes(mult){
+  RC_W = 320*mult; RC_H = 90*mult;
+  rc.width = RC_W; rc.height = RC_H;
+  ascCols = RC_W/ASC_CW|0; ascRows = RC_H/ASC_CH|0;
+  asc.width = ascCols*GW; asc.height = ascRows*GH;
 }
 
 // ---------------------------------------------------------------- UI + loop
@@ -476,6 +495,8 @@ function draw(now){
   $('poseN').textContent = $('pose').value;
   $('liftN').textContent = parseFloat($('lift').value).toFixed(2);
   $('vscN').textContent = $('vsc').value;
+  const fr = parseInt($('fpres').value)||1;
+  if(RC_W !== 320*fr) setFpRes(fr);
   const dt=Math.min(0.1,(now-last)/1000); last=now;
   if(!paused) yaw += dt*parseFloat($('speed').value)*Math.PI;
   const base=MODELS[sel.value], col=$('color').value;
@@ -493,7 +514,7 @@ function draw(now){
   const mesh = fig ? posedMesh(base, pose) : base;
   const liftUI = parseFloat($('lift').value);
   // the game uses a different lift per camera; keep that ratio as the slider moves
-  const lift2D = stood ? liftUI*(FOE_LIFT_2D/FOE_LIFT) : 1;
+  const lift2D = stood ? liftUI*(FOE_LIFT_2D/FOE_LIFT) : 1;   // keep the game's FP:top-down ratio
   const liftFP = stood ? liftUI : 1;
   const opt2D = { feet:stood, lift:lift2D }, optFP = { feet:stood, lift:liftFP };
   const t0=performance.now();
@@ -504,7 +525,8 @@ function draw(now){
   top1.width=f.width; top1.height=f.height; t1ctx.drawImage(f,0,0);
   const big=frameCanvas(mesh, shown, col, SGAME*z, KY, KZ, true, opt2D);
   topCv.width=f.width*z; topCv.height=f.height*z;
-  tctx.imageSmoothingEnabled=false; tctx.drawImage(big,0,0,topCv.width,topCv.height);
+  tctx.imageSmoothingEnabled = (topCv.width < big.width);   // minify only; see the FP blit
+  tctx.drawImage(big,0,0,topCv.width,topCv.height);
 
   // first person: a street backdrop like the raycaster's, the FP bake magnified by distance, then ASCII
   rcCtx.fillStyle='#0b0810'; rcCtx.fillRect(0,0,RC_W,RC_H);
@@ -523,8 +545,24 @@ function draw(now){
   const mag=1/parseFloat($('dist').value);
   const vsc=parseFloat($('vsc').value)||1;
   const fp=frameCanvas(mesh, shown, col, vsc, KY_FPS, KZ_FPS, false, optFP);
-  const w=fp.width*mag*1.6/vsc, h=fp.height*mag*1.6/vsc, gy=Math.min(RC_H-3, hor+(RC_H-hor)*0.3*mag);
-  rcCtx.imageSmoothingEnabled=false;
+  // THE DRAW SCALES WITH THE BUFFER. `1.6` is pixels per world unit at the
+  // GAME's 320x90, so it has to be multiplied by the buffer's own multiplier or
+  // a bigger buffer just means the same little sprite adrift in a bigger frame -
+  // the figure shrinks and slides instead of gaining detail, which is precisely
+  // what a raised FP buffer looked like before this. gy and the x centring are
+  // already written in terms of RC_W/RC_H, so they follow on their own.
+  const FR = RC_W/320;
+  const w=fp.width*mag*1.6*FR/vsc, h=fp.height*mag*1.6*FR/vsc,
+        gy=Math.min(RC_H-3, hor+(RC_H-hor)*0.3*mag);
+  // FILTER ONLY WHEN THE DRAW IS ACTUALLY SHRINKING. Measured, at the default
+  // distance and a 320x90 pane: vsc 1 is a 3.56x UPSCALE (sprite 25x28 -> 89x100),
+  // vsc 2 is 1.78x up, and vsc 4 is 0.89x - near 1:1. So there is no big
+  // downscale to rescue here and vsc 4 is already delivering the sprite at the
+  // size it is drawn; turning smoothing on for every vsc > 1 only softened the
+  // UPSCALES, which is the game's chunky look and not a defect. Key off the real
+  // ratio instead, so magnification stays nearest and the only filtering is on a
+  // genuine minification.
+  rcCtx.imageSmoothingEnabled = (w < fp.width);
   rcCtx.drawImage(fp, RC_W/2-w/2, gy-h*0.62, w, h);
   const mode=parseInt($('amode').value);
   if(mode) asciiBlit(actx, mode);

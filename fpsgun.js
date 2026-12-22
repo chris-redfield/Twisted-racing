@@ -114,7 +114,17 @@ function gunFire(){
   if(DROP > 1e-4) bd = Math.min(bd, eye/DROP);    // the road, when you are aiming down
   // the vertical slack, as world units at a given distance: AIM_PAD is in raycaster
   // pixels, and a pixel is worth d/RC_VD of world height out there.
-  const pad = d => PISTOL.AIM_PAD*d/RC_VD;
+  //
+  // ...AND IT IS HELD AGAINST THE SHIPPED RESOLUTION, not the current one. A
+  // raycaster pixel is only a fixed slice of the view while the buffer size is
+  // fixed; RC_VD scales with RC_W, so raising config.js's RC_SCALE from 0.5 to
+  // 1.0 doubles RC_VD and silently HALVES this forgiveness - the pistol gets
+  // twice as fussy because the renderer got sharper. selftest_foe caught it:
+  // "a sentry past it needs the crosshair lifted onto him" went from hit to
+  // miss at 400 units. A rendering setting must not move the hitbox, so the pad
+  // is expressed at the 0.5 the numbers above were tuned at and scaled back up.
+  const padScale = (typeof RC_SCALE === 'number' ? RC_SCALE : 0.5)/0.5;
+  const pad = d => PISTOL.AIM_PAD*padScale*d/RC_VD;
   for(let i = 1; i < cars.length; i++){
     const c = cars[i];
     if(c.dead) continue;

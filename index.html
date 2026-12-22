@@ -27,6 +27,10 @@
      carves, not the @48: every frame of these is BAKED ONCE into a sprite sheet and
      then the game draws pixels, so the face count is a load-time cost and not a
      per-frame one. A missing file falls back to whatever IS loaded - see turretVoxName. -->
+<!-- THE SAMURAI (tools/figures/samurai.json -> car_voxelize.py). A second
+     FIGURE, not a sentry variant: foe.js keys meshes and sheets by SPRITEVOX
+     name, so spawnFoe's `vox` argument is all that fields him. -->
+<script src="assets/enemies/samurai-144.js"></script>
 <script src="assets/enemies/turret1-64.js"></script>
 <script src="assets/enemies/turret2-64.js"></script>
 <script src="foe.js"></script>
@@ -1367,6 +1371,7 @@ function cityStep(dt){
   // coordinates thousands of units away, and the floor keeps its own.
   if(!(dcq && dcq.inside)) citySentries();   // foe.js: scatter them by block, cull what you left
   cityWalkers();                   // ...and the SEPARATE moving population (FOE_WALK)
+  citySamurai();                   // ...and the four samurai at the city's gate (CITY_SAMURAI)
   foeRam();                        // ...and a car that drives into one
   if(onFoot) for(const c of cars){
     if(c.isPlayer || c.dead) continue;
@@ -5183,8 +5188,11 @@ let ringCX=null, ringCY=null;       // ring points in camera space, rebuilt each
 
 function rcInit(pane){
   RC_PANE = pane || PANE_P2;
-  RC_W = Math.round(RC_PANE.w/2);   // half-res offscreen, blitted 2x: chunky on purpose
-  RC_H = Math.round(RC_PANE.h/2);
+  // RC_SCALE, not a hard /2. Half-res is chunky on purpose on the walls and the
+  // road; it is not on a FIGURE, where it costs the samurai his armour. See
+  // config.js 3e-ii for the measurement and the cost.
+  RC_W = Math.round(RC_PANE.w*RC_SCALE);
+  RC_H = Math.round(RC_PANE.h*RC_SCALE);
   rcCv = document.createElement('canvas');
   rcCv.width = RC_W; rcCv.height = RC_H;
   rcCtx = rcCv.getContext('2d', { alpha:false, willReadFrequently:true });   // ascii pass reads it back
