@@ -1414,6 +1414,55 @@ function spawnTurret(x, y, a, kind){
     arm:0 };
 }
 
+// ---- LEADING A MOVING TARGET, for the turrets that ask for it (f.lead).
+//
+// A turret on a corridor wall never needs this. A walker does 46 and the bolt
+// 340, so "where you are" and "where you will be" are close enough to the same
+// place that the difference is inside the hit radius. A CAR does 232, and at
+// that speed firing at where you are is not a near miss, it is a guaranteed one:
+// measured at 15-49 units across the road against a 15-unit hit radius, which is
+// every lane missing (config.js ROAD_TURRETS).
+//
+// So solve the intercept instead. With D the offset from the muzzle to the
+// target and V the target's velocity, the bolt arrives where the target will be
+// at the moment it gets there when |D + V t| = spd * t, i.e.
+//
+//     (V.V - spd^2) t^2 + 2 (D.V) t + D.D = 0
+//
+// and the point to aim at is D + V t. Because D.D > 0 and the projectile is
+// normally the faster of the two, the roots have opposite signs and the positive
+// one is the answer. If both are negative or the root is imaginary, the target
+// is outrunning the projectile and there is no intercept to find - fall back to
+// firing at it, which is what the slow rack does to a car already past it.
+//
+// THIS IS STILL DODGEABLE, and deliberately: the solve assumes you hold your
+// current velocity, so it aims where you would be if you did nothing. Lift off,
+// brake or change lane after the shot leaves and it goes behind you. That keeps
+// the tell meaning something - it just stops rewarding driving in a straight
+// line past a gun emplacement.
+function turretLead(f, T, spd, ox, oy){
+  if(!f.lead) return T;
+  const vx = T.vx || 0, vy = T.vy || 0;
+  const dx = T.x - ox, dy = T.y - oy;
+  const a = vx*vx + vy*vy - spd*spd;
+  const b = 2*(dx*vx + dy*vy);
+  const c = dx*dx + dy*dy;
+  let t;
+  if(Math.abs(a) < 1e-6){                       // target moving at exactly bolt speed
+    if(Math.abs(b) < 1e-9) return T;
+    t = -c/b;
+  } else {
+    const disc = b*b - 4*a*c;
+    if(disc < 0) return T;                      // no intercept exists
+    const rt = Math.sqrt(disc);
+    const t1 = (-b - rt)/(2*a), t2 = (-b + rt)/(2*a);
+    t = Math.min(t1 > 0 ? t1 : Infinity, t2 > 0 ? t2 : Infinity);
+    if(!isFinite(t)) return T;                  // ...or it is behind us
+  }
+  if(t <= 0) return T;
+  return { x:T.x + vx*t, y:T.y + vy*t };
+}
+
 // ---- the brain, such as it is. Rise, then: track you while it can see you,
 // and fire. There is no state beyond that and there is not meant to be.
 function turretThink(f, dt){
@@ -1449,8 +1498,14 @@ function turretThink(f, dt){
   // runs down, and it cannot fire without `see` anyway.
   f.sawT = see ? TURRET.TRACK_LOST : Math.max(0, (f.sawT || 0) - dt);
   if(f.sawT > 0){
-    const want = Math.atan2(T.y - f.y, T.x - f.x);
-    f.a += clamp(angDiff(f.a, want), -TURRET.TURN*dt, TURRET.TURN*dt);
+    // the mount swings to the LEAD angle, not to you. It has to: the shot's
+    // direction is worked out again at the moment it leaves, and if the barrel
+    // were still following you the bolt would come out across it.
+    const W0 = TURRET.KINDS[f.turret].shot;
+    const A = turretLead(f, T, W0.leadSpd || W0.spd, f.x, f.y);
+    const want = Math.atan2(A.y - f.y, A.x - f.x);
+    const rate = f.turn || TURRET.TURN;
+    f.a += clamp(angDiff(f.a, want), -rate*dt, rate*dt);
   }
   turretGun(f, dt, T, dist, see);
 }
@@ -1502,8 +1557,12 @@ function turretGun(f, dt, T, dist, see){
     if(f.charge <= 0){
       f.charge = 0;
       f.gunT = K.rest[0] + Math.random()*(K.rest[1] - K.rest[0]);
-      const a = Math.atan2(T.y - my(), T.x - mx());
-      const s = { kind:W.kind, foe:true, turret:true, x:mx(), y:my(), z:M.z,
+      // solved from the MUZZLE, not the mount: on turret 1 that is 22.5 forward,
+      // which is a real angle at the range these actually connect at
+      const A = turretLead(f, T, W.leadSpd || W.spd, mx(), my());
+      const a = Math.atan2(A.y - my(), A.x - mx());
+      const s = { kind:W.kind, foe:true, turret:true, home:!!f.home, fuse:W.fuse || 0,
+        x:mx(), y:my(), z:M.z,
         vx:Math.cos(a)*W.spd, vy:Math.sin(a)*W.spd, angle:a,
         life:K.range/W.spd, owner:-2, dmg:W.dmgCar, dmgWalk:W.dmgWalk,
         col:W.col, glow:W.glow, r:W.r, blast:W.blast || 0, smoke:0 };

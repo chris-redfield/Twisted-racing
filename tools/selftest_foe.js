@@ -447,8 +447,14 @@ ok('foeMadN counts it, which is what cityStep reads', E('foeMadN') === 1);
 
 head('the city scatters them by block, and culls what you have left');
 E('startMatch(1)'); frame(2);
+// `!f.turret` for the same reason as the `!f.route` note below: a third
+// population now shares the list. The default stage is `run`, and config.js's
+// ROAD_TURRETS bolts six emplacements to leg 1 at startMatch - they carry no ck
+// and no key, so every other check in this head already steps over them, and
+// this one counts the CITY's bodies rather than every body in the world.
 ok('a fresh run has none of them, and no memory of them',
-   E('foes.length') === 0 && E('foeLive.size') === 0 && E('foeKilled.size') === 0 && E('foePlans.size') === 0);
+   E('foes.filter(f => !f.turret).length') === 0 && E('foeLive.size') === 0
+   && E('foeKilled.size') === 0 && E('foePlans.size') === 0);
 onFootInCity(true);
 frame(40);                                  // one chunk seeded a frame; 6 are in range
 // `!f.route` throughout this head: the MOVERS (FOE_WALK) also carry a key and a
@@ -834,6 +840,46 @@ const marks = E(`(function(){
   return got.filter(s => /CEMENT|TRUCK/.test(s)).length;
 })()`);
 ok('the map draws the truck twice: local map + city overview', marks === 2, 'marks=' + marks);
+
+// ...AND IT LEAVES THE MAP WHEN THE JOB DOES. His report (2026-11-24): the cement
+// truck was still on the city map out at the datacenter, two missions later. Any
+// parked truck was marked, relabelled CEMENT -> TRUCK, for the rest of the game.
+const mapLabels = () => E(`(function(){
+  const got = [], f = ctx.fillText;
+  ctx.fillText = s => got.push(String(s));
+  mapOpen = true; drawMap(); mapOpen = false;
+  ctx.fillText = f;
+  return got;
+})()`);
+// a mark is drawn on BOTH panes - the local map and the city overview - so the
+// count for one mark is 2, which is what the check above already measures
+const nMark = (ls, re) => ls.filter(s => re.test(s)).length;
+// park a car of his as well, so both marks are in play at once
+E(`(function(){ const c = makeCar(nextId++, false, cars[0].x + 300, cars[0].y, 0, 0);
+     c.parked = true; c.role = 'parked'; globalThis.__mine = c; cars.push(c); })()`);
+const during = mapLabels();
+ok('while the pour is the job, the truck AND his car are on the map',
+   nMark(during, /CEMENT/) === 2 && nMark(during, /YOUR CAR/) === 2,
+   during.filter(s => /CEMENT|TRUCK|YOUR CAR/.test(s)).join(' | '));
+E('quest.done = true');
+const after = mapLabels();
+ok('the moment the mission is done the truck leaves the map',
+   nMark(after, /CEMENT|TRUCK/) === 0,
+   after.filter(s => /CEMENT|TRUCK/.test(s)).join(' | ') || '(none)');
+ok('...and his own car does not, which is how he gets it back',
+   nMark(after, /YOUR CAR/) === 2, nMark(after, /YOUR CAR/) + ' marks');
+// the case he named: still DRIVING the truck. Then the truck is not parked, so it
+// was never this loop's business either way - and the car he left is the mark.
+E('quest.truck.parked = false');
+const driving = mapLabels();
+ok('and while he is sitting in the truck, his car is the mark, not the truck',
+   nMark(driving, /YOUR CAR/) === 2 && nMark(driving, /CEMENT|TRUCK/) === 0);
+// a truck being driven during the quest is not marked either: he is in it
+E('quest.done = false');
+ok('a truck he is driving is never marked, mission or no mission',
+   nMark(mapLabels(), /CEMENT|TRUCK/) === 0);
+E(`(function(){ quest.truck.parked = true; quest.done = false;
+     const i = cars.indexOf(__mine); if(i > 0) cars.splice(i, 1); delete globalThis.__mine; })()`);
 
 // ---------------------------------------------------------------------------
 // In the city you drive BOTH ways. A pad is placed "ahead", and ahead used to mean

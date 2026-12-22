@@ -7,6 +7,7 @@ entry: a plan gets the full brief, a finished change gets what you need to work 
 
 | Date | Title | Kind |
 |---|---|---|
+| 2026-11-24 | [The cement truck leaves the map with its mission](#2026-11-24--the-cement-truck-leaves-the-map-with-its-mission) | built, selftests 60/514/30/60; **his report**; also a walk-through of the whole quest chain as it stands |
 | 2026-11-24 | [A turret takes four rams, and does not move](#2026-11-24--a-turret-takes-four-rams-and-does-not-move) | built, selftests 60/509/30/60 + a real-loop drive; **his report**; read "the turret was SKATING" |
 | 2026-11-24 | [One round, two cameras: the zap's colour](#2026-11-24--one-round-two-cameras-the-zaps-colour) | built, selftests 60/492/30/60 + screenshot; **his report**; read it before adding ANY new projectile |
 | 2026-11-23 | [Two turrets on the square, and 374 MB of assets deleted](#2026-11-23--two-turrets-on-the-square-and-374-mb-of-assets-deleted) | built, selftests 60/484/30/60 + screenshots; **his ask**; turrets now render in the TOP-DOWN pane; read "spawnFoe pushes, spawnTurret does not" |
@@ -72,6 +73,52 @@ entry: a plan gets the full brief, a finished change gets what you need to work 
 
 
 
+
+## 2026-11-24 — The cement truck leaves the map with its mission
+
+**His report:** out at the datacenter, two missions on, *"if I check the mini map, I still see the old
+cement truck on it, is it because I skipped directly to the data center mission ? or is it always
+like this ?"*
+
+**Always like this**, not a skip artefact. `mapQuestMarks` marked EVERY parked truck, for the whole
+run - it only changed the label, `CEMENT` while `quest` was live and `TRUCK` forever after. A mark
+pointing at a finished job.
+
+Now the truck is marked only while quest 1 is (`active`), and `YOUR CAR` is untouched. One function
+feeds both panes (the local map at index.html:7192 and the city overview at :7298), so there was one
+place to change. He named the two cases to protect and both fall out of leaving `YOUR CAR` alone:
+
+* **still driving the truck** - then the truck is not `parked`, so this loop never marked it anyway,
+  and the mark he needs is the car he left in the yard;
+* **on foot after the pour, wanting his own car back** - that is the `YOUR CAR` mark, unchanged.
+
+The truck is still parked in the yard and still driveable. It is simply not somewhere he needs
+telling about any more.
+
+6 new checks (514), built on the existing `ctx.fillText` recorder - one mark is drawn on both panes,
+so a mark present is a count of 2. Against the old code the `quest.done` one fails with
+`TRUCK 335m | TRUCK`, which is the mark he was looking at.
+
+### the quest chain as it actually stands (he asked me to confirm it)
+
+He had it right, with one correction:
+
+1. **two survival legs**, then the gate -> the city (`runEvents()` -> `enterCity()`).
+2. **Quest 1, the cement.** Take the truck from the yard, clear the guards, back the drum onto the
+   bunker's vent, hold the pour. `questDone()`.
+3. **Quest 2 starts at the Saints**, who ask him to come by once the bunker is done (`questSites.saints`
+   appears on the map only after `quest.done`). He leaves with the worm - **hardware, and the worm is
+   a voice on the radio throughout**.
+4. **The datacenter.** In at the SERVICE door round the back (the front is sealed and watched by
+   `QUEST.DATA_GUARDS`), down three floors of maze to the unit at the core, HOLD E to plant - and
+   **the escape is the part that pays**: `dcEscaped()` gives `QUEST.DATA_CASH` on the pavement, not at
+   the unit. The worm then welds both doors (`dcq.escaped` -> the `SEALED` mark).
+5. **"Come back to the shop"** - his memory of the line is right, it is the last line of
+   `RADIO.SCRIPT.ESCAPED`. **But there is nothing built behind it.** `saintsEnter()` opens the store
+   screen exactly as it did before; no third scene, no quest 3, no dialogue that knows the datacenter
+   happened. The line is a hook, and it is currently the end of the game's content.
+
+That last point is the one worth acting on next.
 
 ## 2026-11-24 — A turret takes four rams, and does not move
 

@@ -493,10 +493,155 @@ const TURRET = {
          muzzle:{ fwd:12.8, side:12.2, z:16.7 },
          r:16, hitR:17, shotR:18,
          range:540, windup:1.2, rest:[3.4, 5.4],
-         shot:{ kind:'missile', spd:150, r:8, dmgWalk:16, dmgCar:34, blast:70,
+         // `spd` is the speed it LEAVES THE RAIL at. updateShots then accelerates
+         // a missile by 260/s up to a hard 400, so 150 is true for about the
+         // first second and wrong after that. `leadSpd` is what the intercept
+         // is actually solved with - the cruise speed, not the launch speed.
+         //
+         // BE HONEST ABOUT THIS ONE: it was added on the theory that leading at
+         // 150 was why the racks missed, and it was not. Measured over 16 shots
+         // either way, 150 and 400 both land 88% for the same damage - once a
+         // missile homes AND has a fuse, the launch angle stops mattering much.
+         // It is kept because 150 is still the wrong number to solve with and
+         // would matter the moment HOME is turned off, not because it bought
+         // anything here.
+         // `fuse`: a PROXIMITY FUSE, in units, for a rack shooting at a car.
+         // The blast is 70 wide and the rack's whole design is that a near miss
+         // still costs - but the only trigger a missile had was the cars'
+         // 15-unit contact test, so one that passed 17 away (measured, over and
+         // over) sailed by and did nothing. 34 is half the blast: at that range
+         // explode's 1 - d/R falloff leaves about half the damage, so a near
+         // miss costs less than a hit instead of costing nothing.
+         shot:{ kind:'missile', spd:150, leadSpd:400, fuse:34, r:8,
+                dmgWalk:16, dmgCar:34, blast:70,
                 col:'#ffcf6a', glow:'#fff0c0' } },
   },
 };
+// 3c-iii. ROADSIDE TURRETS ON LEG 1 - AN EXPERIMENT, NOT A FEATURE.
+// -----------------------------------------------------------------------------
+// Six emplacements bolted to the shoulder of the run's first leg, to answer one
+// question: can a turret built for a man on foot in a corridor hit a car doing
+// 232? Set ON to false and the road is exactly as it was - nothing else in the
+// game reads this block.
+//
+// WHAT THE NUMBERS ALREADY SAY, before you drive it. Both of these are worth
+// knowing because they are properties of the mount, not of the tuning:
+//
+//   * NEITHER GUN LEADS ITS TARGET. turretGun fires at where you ARE, on
+//     purpose ("a shot you can see coming is one you can get out of"). Against
+//     a walker at 46 that is a near miss; against a car it is a guaranteed one.
+//     The energy bolt flies at 340, so from its 470 range the flight alone is
+//     1.4 s, and in 1.4 s you have moved 320 units sideways. The car is ~20
+//     wide. It cannot hit you crossing - only coming at it or going away.
+//   * THE MOUNT CANNOT KEEP UP. TURN is 1.7 rad/s. A car passing at
+//     perpendicular distance d sweeps v/d rad/s, so the turret only tracks you
+//     while d > 232/1.7 = 136 units. Hug the near shoulder and you are inside
+//     that: it falls behind and fires at where you were. Take the far lane and
+//     it holds you. That is the one thing you can test by steering.
+//
+// The prediction was that kind 1 would miss and kind 2 would land, because the
+// missile homes. HALF WRONG, and the half that is wrong is worth knowing: a foe
+// missile only homes WHEN YOU ARE ON FOOT. updateShots guards the foe branch
+// with `if(onFoot)`, so against a car `best` stays null and the rack fires a
+// slow dumb projectile - 150, which is slower than CAR_TOP 232, so one you have
+// already passed can never catch you either. Cover is the answer to the rack on
+// foot; in a car, speed already is.
+//
+// WHERE IT STARTED, so the three fixes below are not mystery knobs. Driving
+// flat out (~210 u/s) past six turrets with nothing else alive, holding one
+// lane the whole way, they landed NOTHING except in the two lanes that put the
+// car within ~8 units of a turret - i.e. only when you were scraping it. Every
+// other lane missed by 15-49 units against a 15-unit hit radius. Three separate
+// things were wrong and each needed its own fix:
+//
+//   1. THE GUN DID NOT LEAD. turretGun fired at where you ARE. Fine against a
+//      walker at 46; against a car at 210 it is a guaranteed miss. -> LEAD.
+//   2. THE RACK COULD NOT HOME ON A CAR. updateShots only ever homed a foe
+//      missile on the WALKER, so against a car it fired a dumb projectile that
+//      launches slower than the car drives. -> HOME.
+//   3. THE RACK HAD NO FUSE, and this was the big one. Even homing and leading,
+//      a missile closed to 17 units, missed the cars' 15-unit contact test by
+//      two, sailed past, fell outside the 0.9 rad homing cone and flew off at
+//      400 for ever - carrying a 70-unit blast it never used. That is "the
+//      missile turrets couldn't hit me in the car". -> `fuse` on the shot.
+//
+// WHERE IT ENDED, with all three in. Five lanes (-120..+120), one pass each:
+//
+//      LEG 1 end, the pair           17 shots   13 hit (76%)   avg 38 dmg/pass
+//      LEG 2 end, two rows of two    30 shots   18 hit (60%)   avg 51 dmg/pass
+//
+// The car has 200 hp, so the two encounters together cost about 45% of it if
+// you drive straight through - before the wave spawner. A hazard, not a wall.
+const ROAD_TURRETS = {
+  ON:     true,
+  // LEADING. The whole reason the table above is a column of zeroes. With this
+  // on, foe.js turretLead solves the intercept and the gun fires where you WILL
+  // be; with it off these are the dodgeable corridor turrets, which on a road is
+  // the same as scenery. It is a per-turret flag (f.lead) and not a change to
+  // TURRET, because the datacenter's must keep firing at your feet: on foot the
+  // dodge is the whole fight.
+  LEAD:   true,
+  // HOMING, separately - because lead alone does not save the missile rack. It
+  // launches at 150 against a car doing 210+, so for most of a pass there is no
+  // intercept to solve for and the perfect answer is still a miss. Homing is
+  // what the rack was designed around; index.html's updateShots only ever
+  // applied it to the walker, and this turns it on for the car too (gated on
+  // the shot, so the plant and the square are untouched).
+  //
+  // ONE pass of all six, nothing else alive, a driver who just holds the
+  // throttle and does not swerve. The car has 200 hp:
+  //      LEAD off, HOME off    13 shots    0 hit (  0%)    0 dmg   200/200 left
+  //      LEAD on,  HOME off    12 shots    6 hit ( 50%)   36 dmg   164/200 left
+  //      LEAD on,  HOME on     13 shots    9 hit ( 69%)  180 dmg    55/200 left
+  // So the middle setting is a hazard and the third is very nearly the whole
+  // car - and that is before the wave spawner, which is still out there.
+  HOME:   true,
+  // Traverse override, rad/s, or null for TURRET.TURN (1.7). A car at 210 going
+  // past a turret 158 off the centreline sweeps 210/158 = 1.33 rad/s at closest
+  // approach, so 1.7 is just enough to hold you - but leading moves the aim
+  // point further ahead than you are, and the mount has to cover that too.
+  TURN:   2.6,
+  // ON THE ASPHALT, hugging its edge - and it HAS to be, which is the first
+  // thing this experiment turned up. The obvious place for a roadside tower is
+  // the verge, outside the barrier, and out there it is useless: in the run's
+  // mode blockHitPoint calls everything past TRK.HW (ROAD_HW 180) solid, so the
+  // barrier is between the muzzle and you and EVERY bolt dies on it the frame
+  // after it is born. Measured at LAT 206: six turrets, five shots fired, five
+  // killed at lat ~190 with the car 227-508 away, zero damage. A turret outside
+  // the barrier is scenery.
+  //
+  // 158 puts the missile rack's body (r 16) at 142..174 and its outer launch
+  // arm (side 12.2) at ~170, both inside the 177 the bolt is tested against,
+  // and still leaves 284 of the 360-wide road clear to drive through.
+  LAT:    158,
+  // WHERE THEY STAND. `leg` is which straight (1 or 2) and `before` is how far
+  // back from the END of it the row sits - not an absolute `s`, so these follow
+  // RUN.LEG1 and RUN.LEG2 instead of having to be re-measured by hand the next
+  // time a leg changes length. `side` is -1 / +1 across the road. (An absolute
+  // `s` still works, for a one-off.)
+  //
+  // Both placements are inside RUN.QUIET, the 650 either side of the corner
+  // where nothing SPAWNS. That is deliberate and not a clash: QUIET is the wave
+  // spawner's rule, so the bend is the one stretch where a hand-placed gun has
+  // the road to itself.
+  AT: [
+    // TWO as the first leg runs out, one of each kind: the corner is the place
+    // you are slowest and least able to swerve, and meeting one of each here
+    // teaches both weapons before leg 2 doubles up on them.
+    { leg:1, before:260, kind:1, side:-1 },
+    { leg:1, before:260, kind:2, side:+1 },
+    // ...and FOUR at the gate end of leg 2, as two rows of two. 340 apart,
+    // which is ~1.6 s at 210 - far enough to read as two ranks rather than one
+    // wall, close enough that the second row opens up while you are still
+    // inside the first's reach. Energy first, racks second: the cheap one
+    // softens you and the dangerous one collects.
+    { leg:2, before:760, kind:1, side:-1 },
+    { leg:2, before:760, kind:1, side:+1 },
+    { leg:2, before:420, kind:2, side:-1 },
+    { leg:2, before:420, kind:2, side:+1 },
+  ],
+};
+
 const FOE_AI = {
   CHASE_SPD: 52,    // units/s once provoked. He WALKS at 46 and RUNS at 92, so a
                     // sentry out-paces a stroll and loses a sprint - which is the

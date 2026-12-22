@@ -832,6 +832,7 @@ function startMatch(np){
     }
     camS=0; camLat=0; lookAhead=0; placeCam();
     if(ROAD.kind === 'run') prebakeSheets();
+    spawnRoadTurrets();          // config.js ROAD_TURRETS - an experiment, off by one flag
   }
 
   camV=CAM_V0; distance=0; wave=1; spawnT=0.8; nextId=race?4:1; convoyKills=0;
@@ -842,6 +843,40 @@ function startMatch(np){
 }
 // the headless harness prefers a no-arg entry point; drive the heavier 2P path
 function startRun(){ startMatch(2); }
+
+// ROADSIDE TURRETS on the run's leg 1 - an EXPERIMENT, switched by
+// ROAD_TURRETS.ON in config.js, which is also where the prediction is written
+// down. Nothing else in the game reads this, and with ON false the road is
+// untouched.
+//
+// They go in the world the way the SQUARE's turrets do (foe.js, foeCityPopulate)
+// and not the way the datacenter's do: spawnTurret only builds a record, so the
+// push is by hand, and there is no hatch out here - no lid to open, so they are
+// already up (rise 1) and not datacenter bodies (dc false), which keeps
+// turretThink off the maze's walls when it works out whether it can see you.
+function spawnRoadTurrets(){
+  if(typeof ROAD_TURRETS === 'undefined' || !ROAD_TURRETS.ON) return;
+  if(!ROAD || ROAD.kind !== 'run') return;
+  for(const p of ROAD_TURRETS.AT){
+    // `leg`/`before` is measured back from the end of that straight, so the rows
+    // stay where they were meant to be when a leg's length changes. Leg 1 ends
+    // where the bend starts; leg 2 ends at the city gate.
+    const s = p.s !== undefined ? p.s
+            : (p.leg === 2 ? ROAD.gateS : ROAD.bendS0) - (p.before || 0);
+    const f = roadFrame(s), lat = ROAD_TURRETS.LAT*p.side;
+    // facing ACROSS the road to start with, so they read as emplacements
+    // covering it rather than as scenery pointed up the verge. turretThink
+    // swings them onto you soon enough.
+    const t = spawnTurret(f.x + f.nx*lat, f.y + f.ny*lat,
+                          Math.atan2(-f.ny*p.side, -f.nx*p.side), p.kind);
+    t.hidden = false; t.rise = 1; t.dc = false;
+    // the two things that separate a road emplacement from a corridor one
+    t.lead = !!ROAD_TURRETS.LEAD;
+    t.home = !!ROAD_TURRETS.HOME;
+    if(ROAD_TURRETS.TURN) t.turn = ROAD_TURRETS.TURN;
+    foes.push(t);
+  }
+}
 
 // pickup pads spaced around the loop (LOOP stage). Positions are progress/lateral.
 function buildRacePads(){
@@ -2338,6 +2373,18 @@ function updateShots(dt){
         if(onFoot){
           const a=Math.atan2(walker.y-s.y,walker.x-s.x);
           if(Math.abs(angDiff(s.angle,a))<0.9) best=walker;
+        } else if(s.home && cars[0] && !cars[0].dead){
+          // ...and ON A ROAD it homes on the CAR. Only `home` shots do, which is
+          // only the leading turrets (foe.js turretGun): the plant's racks and
+          // the ones on the square keep the behaviour above, where there is no
+          // car to track anyway. Without this the rack cannot hit a car at all -
+          // it launches at 150 against a 232 top speed, so for most of the pass
+          // no intercept exists and even a perfect lead solve has nothing to
+          // aim at. Homing is the rack's whole design ("cover is the answer and
+          // running is not") and it simply never covered the car case.
+          const c = cars[0];
+          const a = Math.atan2(c.y-s.y, c.x-s.x);
+          if(Math.abs(angDiff(s.angle,a))<0.9) best=c;
         }
       } else for(const c of cars){
         if(c.dead||c.id===s.owner) continue;
@@ -2379,11 +2426,37 @@ function updateShots(dt){
       else particles(s.x,s.y,s.z,3,{col:['#ffe9a8','#9a8aa0'],spd0:20,spd1:70,size:1,life0:0.08,life1:0.2});
       gone=true;
     }
+    // PROXIMITY FUSE, for a rack shooting at a car (`s.home`). A missile is not
+    // a bullet: it carries a 70-unit blast, and the rack is designed so that a
+    // near miss still costs. But its only trigger was the cars' 15-unit contact
+    // test below, and a missile that passed 17 units away - measured, every
+    // time - went straight by, did nothing, then fell outside the 0.9 rad
+    // homing cone and flew off at 400 for ever. That is the "the missile
+    // turrets couldn't hit me in the car" report, and it was never the aim: it
+    // was the fuse.
+    //
+    // So it goes off at CLOSEST APPROACH, the way a proximity fuse does: once
+    // inside `fuse` and no longer closing, detonate. The blast falls off with
+    // distance, so this does not make it a guaranteed kill - it makes a near
+    // miss cost what a near miss should.
+    if(!gone && s.kind==='missile' && s.home && s.fuse){
+      const c = cars[0];
+      if(c && !c.dead){
+        const d = Math.hypot(c.x - s.x, c.y - s.y);
+        if(d < s.fuse && s.pd !== undefined && d > s.pd){
+          explode(s.x, s.y, 1, s.owner, s.dmg, s.blast || 62,
+                  { z:Math.max(0, s.z - 6), floor:0, walker:s.dmgWalk });
+          gone = true;
+        }
+        s.pd = d;
+      }
+    }
     if(!gone) for(const c of cars){
       if(c.dead||c.id===s.owner||c.invuln>0) continue;
       if(s.foe && !c.isPlayer) continue;        // a sentry's bolt is for YOU: it passes through their cars
       if(Math.hypot(c.x-s.x,c.y-s.y)<15){
-        if(s.kind==='missile') explode(s.x,s.y,1,s.owner,s.dmg,62);
+        // s.blast, not a flat 62: the rack configures 70 and was not getting it
+        if(s.kind==='missile') explode(s.x,s.y,1,s.owner,s.dmg,s.blast||62);
         else {
           damage(c,s.dmg,s.owner);
           // a bullet shoves along its own flight, so fire taken head-on used to
@@ -7059,12 +7132,26 @@ function mapPip(x, y, a, r, k, col, glow){
 // in its direction, so the map always says which way to go.
 function mapQuestMarks(F, R, k, lw){
   const me = cars[0], marks = [];
-  // whatever of yours is parked: the car you left, or the truck once you're out of it
+  // whatever of yours is parked. YOUR CAR always; the truck only while it is a job.
   const active = quest && !quest.done && questSites;
   for(const c of cars){
     if(!c.parked || c.dead) continue;
-    if(c.truck) marks.push({ x:c.x, y:c.y, col:'#e0b73c', t: active ? 'CEMENT' : 'TRUCK' });
-    else marks.push({ x:c.x, y:c.y, col:MAP_COL.CAR, t:'YOUR CAR' });
+    // THE TRUCK LEAVES THE MAP WITH QUEST 1. It used to stay for the rest of the
+    // game, relabelled from CEMENT to TRUCK, which is a mark pointing at a job
+    // already finished - his report (2026-11-24): the cement truck was still on
+    // the map two missions later, out at the datacenter. It is still parked in
+    // the yard and still driveable; it is simply not somewhere he needs telling
+    // about any more.
+    //
+    // Nothing here touches YOUR CAR, which is the mark that matters in both of
+    // the cases he named: sitting in the truck (the truck is not parked, so it
+    // was never marked anyway, and the car he left behind is), and on foot after
+    // the pour, wanting his own car back.
+    if(c.truck){
+      if(active) marks.push({ x:c.x, y:c.y, col:'#e0b73c', t:'CEMENT' });
+      continue;
+    }
+    marks.push({ x:c.x, y:c.y, col:MAP_COL.CAR, t:'YOUR CAR' });
   }
   // the Saints' garage: only after the bunker, which is when they ask him to come
   if(quest && quest.done && questSites && questSites.saints){
