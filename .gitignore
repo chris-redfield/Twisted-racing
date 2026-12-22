@@ -18,3 +18,13 @@ __pycache__/
 *.rar
 *.7z
 assets/**/*.zip
+
+# ---------------------------------------------------------------------------
+# THE SAMURAI'S SOURCE FBX. 83 MB, and the carve reads it exactly once to make
+# assets/enemies/samurai-*.js - which are the files the game actually loads.
+# The .fbx exclusion above deliberately does NOT exist (read_fbx.py takes FBX
+# straight from a pack: turret-02 is FBX only), so this is named explicitly
+# rather than by extension. The pack's 82 MB of 4K PBR maps are already gone;
+# what they told us is written down in assets/enemies/samurai/PALETTE.md.
+assets/enemies/samurai/source/
+assets/enemies/samurai/textures/

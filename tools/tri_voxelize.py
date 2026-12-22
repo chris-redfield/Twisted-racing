@@ -8,7 +8,7 @@ PARKED, 2026-12-22. KEPT AS A RECORD, NOT AS A PIPELINE.
 This was written for a samurai drawn front/side/back, and the assets it produced
 were not good enough to ship. The user's call: "this drawing is too complex to
 use our methods, or we need to come up with a better solution." The samurai
-assets and its entries in voxcar-viewer.html have been removed; nothing in the
+assets and its entries in voxel-model-viewer.html have been removed; nothing in the
 game reads this file, and nothing has since.
 
 What is worth keeping out of it, for whoever picks this up next:
@@ -44,7 +44,7 @@ What is worth keeping out of it, for whoever picks this up next:
 WHAT THE SIDE VIEW COSTS, below.
 
 Output is byte-for-byte the same shape as tools/sprite_voxelize.py's and
-tools/car_voxelize.py's, so voxMesh() in index.html / voxcar-viewer.html reads it
+tools/car_voxelize.py's, so voxMesh() in index.html / voxel-model-viewer.html reads it
 with no change:
     SPRITEVOX["samurai@64"] = { res, vox, lo:[x,y,z], roles:[...], f:[role, 4 corners...] }
 

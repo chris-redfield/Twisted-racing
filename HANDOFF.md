@@ -13,7 +13,7 @@ entry: a plan gets the full brief, a finished change gets what you need to work 
 | 2026-11-23 | [Two turrets on the square, and 374 MB of assets deleted](#2026-11-23--two-turrets-on-the-square-and-374-mb-of-assets-deleted) | built, selftests 60/484/30/60 + screenshots; **his ask**; turrets now render in the TOP-DOWN pane; read "spawnFoe pushes, spawnTurret does not" |
 | 2026-11-23 | [His play: the sentry freeze, and the shots now leave the model](#2026-11-23--his-play-the-sentry-freeze-and-the-shots-now-leave-the-model) | built, selftests 60/471/30/60 + screenshots; **his play report**; read "one bake path" and "one field, two meanings" |
 | 2026-11-23 | [The turrets go in: trap doors, two weapons, and a bake that was NOT free](#2026-11-23--the-turrets-go-in-trap-doors-two-weapons-and-a-bake-that-was-not-free) | built, selftests 60/444/30/60 (now 466) + screenshots; **his design**; read "the bake was not free" and "the number to watch" |
-| 2026-11-23 | [Two turrets through the pipeline: an OBJ reader and an FBX reader](#2026-11-23--two-turrets-through-the-pipeline-an-obj-reader-and-an-fbx-reader) | built, both in voxcar-viewer + screenshots; **his assets**; new `read_obj.py`/`read_fbx.py`; read the UP-AXIS and ENVIRONMENT notes |
+| 2026-11-23 | [Two turrets through the pipeline: an OBJ reader and an FBX reader](#2026-11-23--two-turrets-through-the-pipeline-an-obj-reader-and-an-fbx-reader) | built, both in voxel-model-viewer + screenshots; **his assets**; new `read_obj.py`/`read_fbx.py`; read the UP-AXIS and ENVIRONMENT notes |
 | 2026-11-18 | [Quest 2 — step 6, the sentries, and the ending](#his-fourth-play-2026-11-18-they-dont-attack-and-the-ending) | built, selftests 58/384/30/60 + screenshots; **his play report**; read "the number to watch" |
 | 2026-11-17 | [Quest 2 — THE DATACENTER: the worm, three floors, and the heat](#2026-11-17--quest-2--the-datacenter-the-worm-three-floors-and-the-heat) | plan, **his design, decided this session**; overturns the "square fight" canon; maze code identified + its one fatal flaw |
 | 2026-11-12 | [The Saints' body shop: the hero gets his own upgrades](#2026-11-12--the-saints-body-shop-the-hero-gets-his-own-upgrades) | built, selftests 224/30/60; **his numbers**; **not played**; two behaviour changes flagged inside |
@@ -25,7 +25,7 @@ entry: a plan gets the full brief, a finished change gets what you need to work 
 | 2026-11-10 | [Radio lab: dialogue on screen, two layouts + chirps](#2026-11-10--radio-lab-dialogue-on-screen-two-layouts--chirps) | **now IN index.html** (bottom box lowered onto the hull plate - his call); selftests 30/171/60 pass; sites decided RANDOM IN DEPTH BANDS |
 | 2026-11-10 | [The pistol shoots where the crosshair is](#2026-11-10--the-pistol-shoots-where-the-crosshair-is) | built, 171 headless checks + screenshots; **his bug report**; aim now has a VERTICAL - read the 210-unit note |
 | 2026-11-10 | [The kerb hides what stands behind it](#2026-11-10--the-kerb-hides-what-stands-behind-it) | built, 171 headless checks + screenshots; **his bug report**; a CLIP, not a depth test - and read why it is ONE rectangle |
-| 2026-11-10 | [voxcar-viewer.html takes the sentry, and grew the vsc A/B](#2026-11-10--voxcar-viewerhtml-takes-the-sentry-and-grew-the-vsc-ab) | built; the lab the FOE_VSC call was made on; **its walk rig is a COPY of foe.js's** |
+| 2026-11-10 | [voxel-model-viewer.html takes the sentry, and grew the vsc A/B](#2026-11-10--voxel-model-viewerhtml-takes-the-sentry-and-grew-the-vsc-ab) | built; the lab the FOE_VSC call was made on; **its walk rig is a COPY of foe.js's** |
 | 2026-11-10 | [Moving sentries: a second population driven by the clock](#2026-11-10--moving-sentries-a-second-population-driven-by-the-clock) | built, 150 headless checks; **played**; read the harness traps at the end |
 | 2026-11-10 | [The sentry's first-person sprite: FOE_VSC](#2026-11-10--the-sentrys-first-person-sprite-foe_vsc) | built, **played and his idea**; 26 px sprite -> 103 px, no new art |
 | 2026-11-10 | [NEXT: the demo is three city quests](#2026-11-10--next-the-demo-is-three-city-quests) | **plan — START HERE**; the story is settled, nothing built |
@@ -710,7 +710,7 @@ work: `nose: "+z"` is right for turret-01 too**), `turret-k2.png` (the rack over
 
 His ask: *"I just added 2 new folders with 2 different turret assets... unfortunately from different
 authors, so they have different stacks. Lets process these 2 turrets through our voxelization +
-sprite extraction pipeline and add them to the voxcar-viewer.html file so I can test it out"*
+sprite extraction pipeline and add them to the voxel-model-viewer.html file so I can test it out"*
 
 **Both are in the viewer** (`turret1@48/@64`, `turret2@48/@64`, labelled `(turret)`), rendered
 through the game's own bakes. Nothing is wired into the game yet - that is the turret ENTITY, and
@@ -1842,7 +1842,7 @@ averages a 22-unit sentry into a few glyphs and will hide a wrong answer from yo
 
 ---
 
-## 2026-11-10 — voxcar-viewer.html takes the sentry, and grew the `vsc` A/B
+## 2026-11-10 — voxel-model-viewer.html takes the sentry, and grew the `vsc` A/B
 
 The lab page that shows a voxel model through the game's own renderer — top-down bake on the left,
 first-person bake through the ASCII filter on the right — now takes the **sentry** as well as the
@@ -1882,7 +1882,7 @@ sets the controls and then forces a synchronous repaint, because `draw` and `syn
 top-level function declarations and therefore global:
 
 ```
-node tools/shot.js voxcar-viewer.html out.png \
+node tools/shot.js voxel-model-viewer.html out.png \
   "const m=document.getElementById('model'); \
    m.value=[...m.options].find(o=>o.value.indexOf('sentry@96')===0).value; syncModelUI(); \
    document.getElementById('amode').value='0'; document.getElementById('vsc').value=3; \
@@ -3328,7 +3328,7 @@ Classic stays the default.
 
 ## 2026-11-05 — Voxel car proof: CAD model -> voxels -> viewer
 
-**Not integrated into the game, on purpose (the user's call).** Viewer only: `voxcar-viewer.html`.
+**Not integrated into the game, on purpose (the user's call).** Viewer only: `voxel-model-viewer.html`.
 
 - Source: `assets/car-model-1/` is a CATIA V5 CAD model (STEP B-rep, not a mesh), 11 named parts.
   **Licence unknown** (looks like a GrabCAD student model), so it's fine for experiments; check the licence before shipping.

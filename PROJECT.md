@@ -318,7 +318,7 @@ Four things, all in `HANDOFF.md` in full. Short version:
   against 141 standers. POLICE walks a full lap of a block; the rest ping-pong.
 - **`FOE_VSC = 4`** — the first-person sentry sprite was baked at 1 px per world unit (a 26 px
   sprite magnified up to 6.9x at arm's length). Now 103 px, which is the model's own resolution.
-  **No new art.** `voxcar-viewer.html` grew a `vsc` slider and now takes the sentry; that is where
+  **No new art.** `voxel-model-viewer.html` grew a `vsc` slider and now takes the sentry; that is where
   the call was made.
 - **The demo is decided**: three city quests (rescue her / blow the datacenter / cement the
   bunker), one per run with the other sites still standing, briefed over the radio, two locations

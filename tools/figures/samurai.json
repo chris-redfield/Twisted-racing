@@ -1,0 +1,50 @@
+{
+  "name": "samurai",
+  "global": "SPRITEVOX",
+  "source": "assets/enemies/samurai/shadowflame-samurai.zip - Sketchfab. See assets/enemies/samurai/PALETTE.md for provenance and the material/colour survey.",
+  "dir": "../../assets/enemies/samurai/source",
+  "nose": "+z",
+  "up": "+y",
+  "height": 22,
+
+  "_input": ["samurai-posed.obj is NOT the download: it is written by",
+             "tools/fbx_skin.py from the FBX, which applies the SKIN (the pack ships the",
+             "undeformed bind shape), seats the katana in the right fist's grip tunnel,",
+             "and splits each material by BODY REGION off the dominant skin weight.",
+             "Rebuild it with:",
+             "  python tools/fbx_skin.py 'assets/enemies/samurai/source/Samurai(sketchfab_test).fbx' \\",
+             "    -o assets/enemies/samurai/source/samurai-posed.obj --attach katana:CC_Base_R_Hand --regions"],
+
+  "_roles": ["WHY REGIONS AND NOT MATERIALS. The pack's six materials do not line up",
+             "with the parts that need different colours: `top_mat` is the HELMET AND THE",
+             "ARMS in one map, and the pack's emissive lights only the FOREARMS and the",
+             "blade edge. One role per material cannot make the helmet dark armour and the",
+             "forearms glow. The skin weights already know which bone owns each vertex, so",
+             "the mesh is split into regions first and `top_mat@head` and `top_mat@forearm`",
+             "are then two different things - which is the whole reason the glow survives",
+             "into the game as `lamp`.",
+             "",
+             "Sizes, as a share of 74,032 tris: details 33%, top 24.6%, armor 18%,",
+             "legs 9.7%, weapon 8.9%, body 5.8%. The big mass takes the tintable `body`",
+             "so a palette change reads on the figure, and the chest takes `accent` so it",
+             "stands off that mass."],
+
+  "parts": [
+    {
+      "file": "samurai-posed.obj",
+      "objects": {
+        "details_mat":        "body",
+        "armor_mat@torso":    "accent",
+        "top_mat@head":       "shadowed",
+        "top_mat@torso":      "shadowed",
+        "top_mat@upperarm":   "shadowed",
+        "top_mat@forearm":    "lamp",
+        "top_mat@hand":       "lamp",
+        "body_mat":           "tail",
+        "legs_mat":           "metal",
+        "weapon_mat":         "metal",
+        "katana":             "lamp"
+      }
+    }
+  ]
+}

@@ -36,6 +36,17 @@
 <!-- the sentry: same voxelizer output format as the cars, so the same voxMesh reads it -->
 <script src="assets/enemies/sentry-vox.js"></script>
 <script src="assets/enemies/sentry-vox-64.js"></script>
+<!-- THE SAMURAI (tools/figures/samurai.json -> car_voxelize.py -> SPRITEVOX).
+     A Sketchfab FBX, not a drawing: tools/fbx_skin.py applies its SKIN (the pack
+     ships the undeformed bind shape), seats the katana in the right fist's grip
+     tunnel, and splits each material by BODY REGION off the dominant skin
+     weight - which is the only reason `top_mat@forearm` can glow as `lamp`
+     while `top_mat@head` stays dark armour, since the pack has them in ONE map.
+     Carved far finer than anything else here (96/144/192 against the cars' 48-96)
+     because the detail is real: 74k triangles of lamellar plate. -->
+<script src="assets/enemies/samurai-96.js"></script>
+<script src="assets/enemies/samurai-144.js"></script>
+<script src="assets/enemies/samurai-192.js"></script>
 <!-- THE TURRETS (tools/turrets/*.json -> window.VOXTURRETS). Same format again,
      from two asset packs with nothing else in common: turret-01 shipped an OBJ
      with three named objects, turret-02 shipped FBX only, seven parts, six
@@ -201,10 +212,17 @@ const STOOD  = {};        // framed on the floor + lifted (the sentry AND the tu
 const byRes = o => Object.keys(o||{}).sort((a,b)=>parseInt(a.split('@')[1])-parseInt(b.split('@')[1]));
 for(const k of byRes(window.VOXCARS)) MODELS[k+' (voxel)'] = voxMesh(VOXCARS[k]);
 MODELS['muscle (game, reference)'] = MUSCLE;
-// the sentry, from SPRITEVOX. Same reader; flagged as a figure so it gets the
-// lift, the walk rig and the game's feet-on-the-floor framing.
-for(const k of byRes(window.SPRITEVOX)){
-  const name = k+' (sentry)';
+// the figures, from SPRITEVOX: the sentry and the samurai. Same reader; flagged
+// as figures so they get the lift, the walk rig and the feet-on-the-floor
+// framing. SPRITEVOX holds more than one model now, so sort by NAME first and
+// keep each one's own name in the label - sorting by resolution alone would
+// interleave the two ladders and every entry would claim to be the sentry.
+const byNameRes = o => Object.keys(o||{}).sort((a,b)=>{
+  const an=a.split('@')[0], bn=b.split('@')[0];
+  return an===bn ? parseInt(a.split('@')[1])-parseInt(b.split('@')[1]) : an.localeCompare(bn);
+});
+for(const k of byNameRes(window.SPRITEVOX)){
+  const name = k+' (figure)';
   MODELS[name] = voxMesh(SPRITEVOX[k]);
   FIGURE[name] = STOOD[name] = true;
 }

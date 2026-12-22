@@ -1,7 +1,7 @@
 {
   "name": "turret2",
   "global": "VOXTURRETS",
-  "source": "assets/enemies/turret-02 - 'Sci-Fi Heavy Missile Defense Turret - PBR Game Ready' FBX, extracted from the shipped .rar. Free asset, author not recorded in the download; see HANDOFF before shipping.",
+  "source": "assets/enemies/turret-02 - 'Sci-Fi Heavy Missile Defense Turret - PBR Game Ready' FBX, extracted from the shipped .rar. PUBLIC DOMAIN (confirmed by the user). No attribution required; this is settled, do not re-raise it.",
   "dir": "../../assets/enemies/turret-02",
   "nose": "+z",
   "up": "+y",
