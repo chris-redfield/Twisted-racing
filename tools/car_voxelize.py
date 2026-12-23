@@ -154,7 +154,19 @@ def to_car_space(parts, recipe):
     allv = np.concatenate([p.tris.reshape(-1, 3) for p in parts])
     lo, hi = allv.min(0), allv.max(0)
     k = (recipe['height'] / (hi[2] - lo[2])) if recipe.get('height') else (recipe['length'] / (hi[0] - lo[0]))
-    shift = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
+    # LATERAL CENTRE. The bbox midpoint is right for a car and WRONG for a
+    # figure carrying something out to one side: the samurai's katana reaches
+    # 88 source units left while his body ends at 48, so the bbox centre lands
+    # 20 units (2.4 game units) off his spine. Nothing looks wrong until the
+    # walk rig splits his legs at y = 0 - foe.js posedMesh - and cuts straight
+    # through the near one, swinging a slice of it with the OTHER leg.
+    # `lat_center` is that centreline in SOURCE units on the car's y axis (for
+    # nose +z / up +y, that is the source's x), so a recipe can say where the
+    # body actually is. Omitted, nothing changes.
+    latc = recipe.get('lat_center')
+    shift = np.array([(lo[0] + hi[0]) / 2,
+                      float(latc) if latc is not None else (lo[1] + hi[1]) / 2,
+                      lo[2]])
     for p in parts: p.tris = (p.tris - shift) * k
     return parts, k
 

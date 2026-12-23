@@ -373,7 +373,19 @@ function posedMesh(mesh, pose){
     let cy = 0, cz = 0;
     for(const v of f.v){ cy += v[1]; cz += v[2]; }
     cy /= f.v.length; cz /= f.v.length;
-    const L = cz < FOE_RIG.HIP_Z ? legs[cy >= 0 ? 0 : 1] : null;
+    // BELOW THE HIP IS NOT THE SAME AS "IS A LEG". The height test is all the
+    // sentry ever needed - there is nothing else down there on him - but the
+    // samurai wears a sword: his scabbard and rig hang past the hip and sit
+    // almost entirely on one side (measured on samurai@144: 960 `tyre` faces
+    // below HIP_Z, 899 of them on +y), so the rig grabbed them as part of that
+    // leg and walked the sword. A carried thing is carried, not walked on, so
+    // the two roles that are only ever gear here - `tyre` (the sword rig) and
+    // `lamp` (the blade, and the glow) - ride with the body instead.
+    //
+    // This is a no-op for the sentry: sprite_voxelize.py's ROLES has no `tyre`
+    // at all, and its only `lamp` is the visor, which is nowhere near the hip.
+    const gear = f.c === 'tyre' || f.c === 'lamp';
+    const L = (!gear && cz < FOE_RIG.HIP_Z) ? legs[cy >= 0 ? 0 : 1] : null;
     const shin = L && cz < FOE_RIG.KNEE_Z;
     out.push({ c:f.c, noCull:f.noCull, v: f.v.map(v => {
       if(!L) return [v[0], v[1], v[2] - drop];

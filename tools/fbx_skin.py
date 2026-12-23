@@ -95,7 +95,7 @@ def bone_world(path_root_models_parent, name):
     return None if mid is None else matrix(mid)
 
 
-def skinned_objects(path, verbose=True, attach=None):
+def skinned_objects(path, verbose=True, attach=None, stance=1.0, plumb=0.0):
     """-> [{'name','verts','faces','mat','uv'}] with the skin applied."""
     root, _ = parse(path)
     objects, conns = root.find('Objects'), root.find('Connections')
@@ -200,6 +200,58 @@ def skinned_objects(path, verbose=True, attach=None):
         out.append({'name': name, 'verts': V, 'faces': b['faces'], 'mat': b['mat'],
                     'uv': b['uv'], 'region': reg})
     out = [o for o in out if o]
+
+    # PLUMB THE SHINS. Scaling the stance narrows the whole leg and keeps its
+    # TAPER, and the taper was the actual complaint: measured on the raw model,
+    # the feet sit 75.8 source units apart, the knees 44.9 and the hips 34.5, so
+    # he stands in an A. Shrinking that A just gives a smaller A. This instead
+    # removes the splay BELOW THE KNEE - least squares on each leg's lateral
+    # drift against height, then subtract it - so the shin runs plumb and the
+    # feet land under the knees, which is what a walk cycle expects to swing.
+    # The knee is where the game's rig puts it: FOE_RIG.KNEE_Z / height, 6.5/22,
+    # which on this 189.8-unit figure is y = 56. 1.0 is fully vertical.
+    if plumb:
+        for o in out:
+            reg = o.get('region')
+            if reg is None: continue
+            V = o['verts']; leg = reg == 'leg'
+            if leg.sum() < 50: continue
+            top = V[leg, 1].max()
+            yk = (6.5/22.0) * V[:, 1].max()          # the rig's knee, in model units
+            mid = float(np.median(V[leg & (V[:, 1] > yk), 0]))
+            for sign in (+1, -1):
+                m = leg & (V[:, 1] < yk) & (np.sign(V[:, 0] - mid) == sign)
+                if m.sum() < 30: continue
+                y, x = V[m, 1], V[m, 0]
+                b = np.polyfit(y, x, 1)[0]            # lateral drift per unit height
+                V[m, 0] = x - plumb*b*(y - yk)
+                if verbose:
+                    print('  plumb    %s leg: removed %+.3f x/y of splay over %d verts'
+                          % ('+' if sign > 0 else '-', b, int(m.sum())))
+
+    # STANCE. The pack stands him with his feet 65.6 source units apart, which on
+    # a 193-tall figure is a wide planted brace - right for a hero shot, wrong
+    # for a walk cycle, where the rig swings the legs on top of it and he ends
+    # up waddling. `stance` scales each leg's lateral offset about the midline
+    # between them (measured, not assumed: the two clusters of leg vertices
+    # below the knee). It ramps in from the hip so the pelvis is not sheared.
+    if stance and stance != 1.0:
+        for o in out:
+            reg = o.get('region')
+            if reg is None: continue
+            V = o['verts']; leg = reg == 'leg'
+            if not leg.any(): continue
+            low = leg & (V[:, 1] < 40)
+            x = V[low, 0]
+            a, b = x[x > x.mean()], x[x <= x.mean()]
+            mid = (a.mean() + b.mean())/2 if len(a) and len(b) else 0.0
+            hip = V[leg, 1].max()
+            t = np.clip((hip - V[:, 1])/max(1e-6, hip*0.45), 0, 1)   # 0 at the hip, 1 below it
+            w = (t*t*(3 - 2*t)) * leg
+            V[:, 0] = V[:, 0] + (mid + (V[:, 0] - mid)*stance - V[:, 0])*w
+            if verbose:
+                print('  stance   x%.2f about the leg midline x=%+.2f (%d verts)'
+                      % (stance, mid, int((w > 0.01).sum())))
 
     # ATTACH a loose prop into a HAND. The katana is not parented to anything in
     # this pack - its chain is just `katana`, a root object - so skinning the
@@ -352,13 +404,17 @@ if __name__ == '__main__':
     ap.add_argument('fbx'); ap.add_argument('-o', '--out', required=True)
     ap.add_argument('--bake', default=None, metavar='TEXDIR',
                     help='sample BaseColor/Emissive through the UVs into vertex colours')
+    ap.add_argument('--plumb', type=float, default=0.0,
+                    help='straighten the shins below the knee (1.0 = feet directly under the knees)')
+    ap.add_argument('--stance', type=float, default=1.0,
+                    help='scale the legs apart/together about their own midline (0.8 = 20%% closer)')
     ap.add_argument('--regions', action='store_true',
                     help='split each material by body region (top_mat@head, top_mat@forearm ...)')
     ap.add_argument('--attach', action='append', default=[],
                     help='OBJECT:BONE - nudge a loose prop onto a bone, e.g. katana:CC_Base_R_Hand')
     a = ap.parse_args()
     print('skinning %s' % os.path.basename(a.fbx))
-    objs = skinned_objects(a.fbx, attach=a.attach)
+    objs = skinned_objects(a.fbx, attach=a.attach, stance=a.stance, plumb=a.plumb)
     if a.bake: bake_colors(objs, a.bake)
     g, v, t = write_obj(objs, a.out, regions=a.regions)
     allv = np.concatenate([o['verts'] for o in objs])
