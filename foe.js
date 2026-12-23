@@ -195,6 +195,23 @@ function foeSheetNew(mesh, col, ky, kz, vsc, lift, opt){
     if(r > R) R = r;
     if(p[2] > zmax) zmax = p[2];
   }
+  // A FRAME HAS TO FIT EVERY POSE IT WILL HOLD, not just the rest mesh. The walk
+  // rig only ever folds a figure INWARDS, so measuring the drawing was enough
+  // for the sentry - but the samurai raises a katana over his head, and measured
+  // on samurai@144 the blade tops out at z 26.1 against a 22.1-tall model. Sized
+  // off the drawing, every swing cell would have the tip sheared off its top
+  // edge. So when a sheet is going to carry slash frames, the extremes are taken
+  // over those too; the feet stay put because ay is measured down from fh.
+  if(opt.poses > FOE_RIG.POSES && typeof swungMesh === 'function'){
+    for(let i = 0; i < FOE_SWING.POSES; i++){
+      const q = swungMesh(mesh, FOE_SWING.POSES > 1 ? i/(FOE_SWING.POSES - 1) : 0);
+      for(const f of q) for(const p of f.v){
+        const r = Math.hypot(p[0], p[1]);
+        if(r > R) R = r;
+        if(p[2] > zmax) zmax = p[2];
+      }
+    }
+  }
   const n = opt.n || FOE_RIG.YAWS, P = opt.poses || FOE_RIG.POSES;
   // The margin is in WORLD units, not sheet pixels. It used to be a flat +2, which
   // was invisible while vsc was always 1 - but the billboard divides sp.vsc back
@@ -216,11 +233,21 @@ function foeSheetNew(mesh, col, ky, kz, vsc, lift, opt){
                                            // instead of a scan of the ledger
 }
 
+// Does this MODEL get slash frames baked after its walk cycle? Keyed by model
+// name because the sheet is: see FOE_SWING.VOX.
+function foeSwings(k){
+  return typeof FOE_SWING !== 'undefined' && FOE_SWING.ON && FOE_SWING.VOX &&
+         !!k && k.indexOf(FOE_SWING.VOX) === 0;
+}
+function foePoseCount(k){
+  return FOE_RIG.POSES + (foeSwings(k) ? FOE_SWING.POSES : 0);
+}
+
 const foeSheets = Object.create(null);
 function bakeFoeSheet(col, want){
   const k = foeVoxName(want);
   if(!k) return null;
-  if(foeSheets[k] && foeSheets[k].poses === FOE_RIG.POSES && foeSheets[k].vsc === FOE_VSC) return foeSheets[k];
+  if(foeSheets[k] && foeSheets[k].poses === foePoseCount(k) && foeSheets[k].vsc === FOE_VSC) return foeSheets[k];
   const mi = foeMesh(k);
   if(mi < 0) return null;
   // rasterCar's LIGHT is (-0.42,-0.58,0.70): for a CAR the lit faces are the
@@ -232,7 +259,8 @@ function bakeFoeSheet(col, want){
   // NOTHING is baked here. This used to fill pose 0 - 16 yaws, ~110 ms - on the
   // frame the first sentry came into sight, which is the worst frame in the game
   // to spend it on. The draw path pulls the one cell it needs, foeWarm the rest.
-  const sp = foeSheetNew(MODELS[mi], col, KY_FPS, KZ_FPS, FOE_VSC, FOE_LIFT);
+  const sp = foeSheetNew(MODELS[mi], col, KY_FPS, KZ_FPS, FOE_VSC, FOE_LIFT,
+                         { poses: foePoseCount(k) });
   return (foeSheets[k] = sp);
 }
 
@@ -364,8 +392,48 @@ function foeDrop(legs){
   }
   return lowest;
 }
+// THE SLASH. Poses FOE_RIG.POSES and up are swing frames, not walk frames, and
+// they rotate the sword side about the ELBOW in the HORIZONTAL plane - a level
+// cut across the body, which is the one that reads at nine character rows tall.
+// An overhead chop spends most of its travel moving up and down a sprite that is
+// only a few pixels wide; a flat sweep moves the blade ACROSS the silhouette,
+// where there is room for it to be seen.
+//
+// His legs hold pose 0 while he swings: he plants to cut, and a figure that
+// strides and slashes at once reads as neither.
+function swungMesh(mesh, k){
+  const S = FOE_SWING;
+  // 1. square the blade onto his forward axis (constant), 2. cut (k is 0..1).
+  // Both about the elbow. See FOE_SWING in config.js for why it is two turns.
+  const cy = Math.cos(S.CENTER), sy = Math.sin(S.CENTER);
+  const th = S.RAISE - S.ARC*k;
+  const cp = Math.cos(th), sp = Math.sin(th);
+  const out = [];
+  for(const f of mesh){
+    let my = 0;
+    for(const v of f.v) my += v[1];
+    my /= f.v.length;
+    // the sword side, and ONLY it: `lamp` is the two forearms and the blade, and
+    // the lamp faces leave an empty band at y -2..+2, so this cut can never
+    // catch the off hand. See FOE_SWING in config.js for the measurement.
+    if(!(f.c === 'lamp' && my < S.SIDE_Y)){ out.push(f); continue; }
+    out.push({ c:f.c, noCull:f.noCull, v: f.v.map(v => {
+      const dx = v[0] - S.PIVOT_X, dy = v[1] - S.PIVOT_Y;
+      const x1 = S.PIVOT_X + dx*cy - dy*sy;               // yaw onto the centreline
+      const y1 = S.PIVOT_Y + dx*sy + dy*cy;
+      const ex = x1 - S.PIVOT_X, ez = v[2] - S.PIVOT_Z;   // then pitch: the cut
+      return [S.PIVOT_X + ex*cp - ez*sp, y1, S.PIVOT_Z + ex*sp + ez*cp];
+    }) });
+  }
+  return out;
+}
+
 function posedMesh(mesh, pose){
   if(!pose) return mesh;                                 // pose 0 IS the drawing
+  if(typeof FOE_SWING !== 'undefined' && pose >= FOE_RIG.POSES){
+    const i = pose - FOE_RIG.POSES;
+    return swungMesh(mesh, FOE_SWING.POSES > 1 ? i/(FOE_SWING.POSES - 1) : 0);
+  }
   const ph = pose/FOE_RIG.POSES*Math.PI*2;
   const legs = foeLegs(ph), drop = foeDrop(legs);
   const out = [];
@@ -400,6 +468,14 @@ function posedMesh(mesh, pose){
 // which pose a sentry is showing. Standing still shows the drawing, which is why
 // the sprite was drawn standing.
 function foePose(f){
+  // MID-SLASH BEATS THE WALK CYCLE. f.swingT counts DOWN through FOE_SWING.T,
+  // so (1 - swingT/T) is how far through the cut he is; the frames live after
+  // the walk poses, which is why foePoseCount exists.
+  if(f.swingT > 0 && typeof FOE_SWING !== 'undefined' && foeSwings(f.vox)){
+    const k = 1 - f.swingT/FOE_SWING.T;
+    const i = Math.min(FOE_SWING.POSES - 1, Math.max(0, Math.floor(k*FOE_SWING.POSES)));
+    return FOE_RIG.POSES + i;
+  }
   if(!f.walk) return 0;
   return Math.floor((f.phase || 0)*FOE_RIG.POSES) % FOE_RIG.POSES;
 }
@@ -682,6 +758,36 @@ function foeThink(f, dt){
       Snd.hit();
     }
   }
+  // THE SLASH. The guard's blow above lands the instant he is in reach; a sword
+  // has to travel, so this runs a clock instead: start the swing, show the
+  // frames (foePose reads swingT), and land the damage at FOE_SWING.HIT_AT
+  // through it - at the blade's fastest point, not on the windup. That gap is
+  // the tell, and it is the same bargain FOE_GUN.WINDUP makes.
+  if(f.melee && typeof FOE_SWING !== 'undefined' && FOE_SWING.ON){
+    // MEASURE TO WHAT THE BLADE ACTUALLY HITS. `dist` above is to cityTarget(),
+    // which is not the same point as the body being damaged - measured, he was
+    // opening swings at 31 units with REACH 26 because of exactly that, so the
+    // cadence was right and the blows were not landing. A melee reach has to be
+    // read off the victim.
+    const vic = onFoot ? walker : cars[0];
+    const vr = vic ? Math.hypot(vic.x - f.x, vic.y - f.y) : 1e9;
+    const reach = FOE_SWING.REACH + (onFoot ? 0 : (cars[0].rad || 14));
+    f.swingCd = Math.max(0, (f.swingCd || 0) - dt);
+    if(f.swingT > 0){
+      const was = f.swingT;
+      f.swingT -= dt;
+      f.walk = false;                                    // planted to cut
+      const hitAt = FOE_SWING.T*(1 - FOE_SWING.HIT_AT);
+      if(was > hitAt && f.swingT <= hitAt && vr < reach){ // crossed the contact frame
+        if(onFoot) hurtWalker(FOE_SWING.DMG_WALK);
+        else if(!devMode) damage(cars[0], FOE_SWING.DMG_CAR, -1);
+        Snd.hit();
+      }
+      if(f.swingT <= 0){ f.swingT = 0; f.swingCd = FOE_SWING.CD; }
+    } else if(f.mad && f.swingCd <= 0 && vr < reach){
+      f.swingT = FOE_SWING.T;
+    }
+  }
   // Losing you: out here that is the straight line, but inside the maze a wall
   // is not distance - 200 units away through three partitions is a long walk, so
   // in here it gives up on the FLOW distance instead.
@@ -722,6 +828,7 @@ function foeThink(f, dt){
 // you can step out of the way of.
 function foeGun(f, dt, T, dist){
   if(typeof FOE_GUN === 'undefined' || typeof shots === 'undefined') return;
+  if(f.melee) return;                 // he carries a katana, not a bolt thrower
   if(f.gunT === undefined) f.gunT = FOE_GUN.REST[0]*Math.random();   // they don't all open up at once
   const mx = () => f.x + Math.cos(f.a)*6, my = () => f.y + Math.sin(f.a)*6;
   if(f.charge > 0){
@@ -772,6 +879,16 @@ function foeStuck(dt){
     // see the `arm` note in spawnTurret for what that did.
     if(f.turret) continue;
     if(f.dead || !f.mad){ f.stuckT = 0; f.side = 0; continue; }
+    // STANDING STILL ON PURPOSE IS NOT BEING WEDGED. This counted any mad foe
+    // that had not covered STUCK_D in STUCK_T as stuck on a corner, and a foe
+    // at arm's length has not moved because it ARRIVED: f.walk is false exactly
+    // then - stopped at FOE_AI.STOP, planted to charge a shot, planted to cut.
+    // So one second after closing, every one of them took the 1.2-radian
+    // shoulder-past in foeThink and stood there aiming 69 degrees off you.
+    // Invisible on a sentry, whose bolt is aimed at the target and not along
+    // its heading; impossible to miss on the samurai, whose whole attack IS
+    // which way he faces - which is how it was found, and it predates him.
+    if(!f.walk){ f.stuckT = 0; f.side = 0; continue; }
     f.stuckT += dt;
     if(f.stuckT < FOE_AI.STUCK_T) continue;
     const moved = Math.hypot(f.x - f.lastX, f.y - f.lastY);
@@ -1298,6 +1415,7 @@ function citySamurai(){
                  key: 'samurai:' + i, ck: g.ck, reason: 'samurai' };
     const p = walkAt(rt, matchTime);
     const f = spawnFoe(p.x, p.y, p.a, CITY_SAMURAI.VOX);
+    f.melee = true;                     // katana, not a bolt: see FOE_SWING
     f.key = rt.key; f.ck = rt.ck; f.route = rt; f.reason = rt.reason;
     f.phase = p.phase; f.walk = p.walk;
     walkLive.add(rt.key);

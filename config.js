@@ -642,6 +642,73 @@ const ROAD_TURRETS = {
   ],
 };
 
+// 3c-i-b. THE SAMURAI'S SWING. He carries a katana and no gun, so his attack is
+// a slash, and a slash needs frames the walk rig cannot make: FOE_RIG only bends
+// legs about HIP_Z and KNEE_Z.
+//
+// WHAT ROTATES, and why it can be said this simply. The carve puts the katana
+// and both forearms on `lamp`, and measured on samurai@144 the lamp faces leave
+// an EMPTY BAND at y -2..+2: the sword arm sits at y -6..-2 (833 faces), the
+// blade runs out to y -10.4 (576 faces), and the off hand is at y +2..+6 (898).
+// So one lateral cut takes the whole sword side and can never catch the other
+// arm. SIDE_Y is that cut.
+//
+// AND IT PIVOTS AT THE ELBOW, NOT THE SHOULDER. The forearm is `lamp` and tops
+// out at z 14.7; the upper arm is `shadowed` and starts at 14.3. Swing about the
+// shoulder and the forearm tears away from an upper arm that stayed put. The
+// measured top of the sword-side forearm cluster - x -2.34, y -4.32, z 14.04 -
+// IS the elbow, so rotating there leaves the joint closed.
+//
+// IT IS A VERTICAL CUT, and the first build had it horizontal on an argument
+// that was simply wrong. The reasoning was "a flat sweep moves the blade ACROSS
+// the silhouette, where there is room" - but he is 22 units tall and about 8
+// wide, so the room is the other way, and a katana is not swung like a bat.
+// The user's correction: "that is not how samurais hit. They hit with a
+// vertical sword motion."
+//
+// A downward cut is TWO rotations, which is why CENTER exists. At rest the
+// blade points out to his side (measured: the tip sits at x +8.3, y -10.4,
+// which is 29.7 degrees off his forward axis). Tipping that over without
+// squaring it first gives a sideways flail. So the sword side is first YAWED
+// onto the centreline by a constant CENTER, and only then PITCHED through the
+// cut - up over the head, down the middle.
+const FOE_SWING = {
+  ON:      true,
+  VOX:  'samurai',   // model-name PREFIX that gets swing frames baked. The sheet
+                     // is per MODEL, not per foe, so this cannot key off a flag
+                     // on the body: the sentry must not pay +67% of a bake for
+                     // four poses it can never show.
+  POSES:      4,     // frames in the slash, appended AFTER the 6 walk poses, so
+                     // pose 6..9 are the swing. Bake cost is POSES x YAWS x
+                     // faces, so this is +67% of a sheet - paid lazily by
+                     // foeWarm at FOE_RIG.WARM cells a frame, not up front.
+  PIVOT_X: -2.34,    // the elbow, measured (see above). World units, model space.
+  PIVOT_Y: -4.32,
+  SIDE_Y:  -1.0,     // lamp faces with y BELOW this are the sword side. The gap
+                     // runs -2..+2, so -1 sits in clean air: there is no face
+                     // near it to flicker between arms as the carve resolution
+                     // changes.
+  PIVOT_Z: 14.04,    // the elbow's HEIGHT - the vertical cut needs it, the old
+                     // horizontal one did not.
+  CENTER:   0.52,    // radians of constant yaw that square the blade onto his
+                     // forward axis before the cut. 29.7 degrees, measured off
+                     // the tip at rest (x +8.3, y -10.4 against the pivot).
+  RAISE:    1.85,    // radians the blade is lifted on frame 0: up and back over
+                     // the shoulder. This is the TELL, the way FOE_GUN.WINDUP's
+                     // glow is - you get a frame to read it before it lands.
+  ARC:      2.55,    // ...then the cut, th = RAISE - ARC*k, so it finishes at
+                     // -0.70: through the centreline and down past horizontal.
+  HIT_AT:  0.60,     // fraction through the swing the damage lands, so the blow
+                     // connects at the blade's fastest point and not on windup
+  T:       0.55,     // seconds the whole slash takes
+  REACH:     26,     // units it reaches - FOE_AI.STOP is 18, so he can hit from
+                     // where he already chooses to stand, plus the blade.
+  DMG_WALK:   7,     // on foot (WALK_HP 50). A guard's blow is 5 and a bolt 3:
+  DMG_CAR:   12,     // a sword should be worth more than a bolt, and it has to
+                     // be walked into range first.
+  CD:      1.30,     // seconds between slashes
+};
+
 const FOE_AI = {
   CHASE_SPD: 52,    // units/s once provoked. He WALKS at 46 and RUNS at 92, so a
                     // sentry out-paces a stroll and loses a sprint - which is the

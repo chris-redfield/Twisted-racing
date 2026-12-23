@@ -91,7 +91,7 @@
   <button id="pause">pause</button>
   <button id="bake">time bake</button>
   <span id="figbar" style="display:none; gap:8px 18px; flex-wrap:wrap; align-items:center;">
-    <label>pose <input id="pose" type="range" min="0" max="5" step="1" value="0"><span id="poseN">0</span>/6</label>
+    <label>pose <input id="pose" type="range" min="0" max="5" step="1" value="0"><span id="poseN">0</span> <span id="poseWhat" style="opacity:.7"></span></label>
     <label><input id="walk" type="checkbox" checked> walk the rig</label>
     <label>lift <input id="lift" type="range" min="1" max="3" step="0.05" value="1.9"><span id="liftN">1.90</span></label>
   </span>
@@ -161,6 +161,11 @@ function voxMesh(d){
 const FOE_RIG = { POSES:6, YAWS:16, HIP_Z:11.0, KNEE_Z:6.5, SWING:0.35, KNEE:0.50,
                   STRIDE:26, WALK_SPD:30 };
 const FOE_LIFT = 1.9, FOE_LIFT_2D = 1.4, FOE_COL = '#a8b6d4';
+// in step with config.js FOE_SWING - the samurai's slash. Poses FOE_RIG.POSES
+// and up are swing frames, so a model that swings shows 6 walk + 4 slash.
+const FOE_SWING = { ON:true, VOX:'samurai', POSES:4, PIVOT_X:-2.34, PIVOT_Y:-4.32,
+                    PIVOT_Z:14.04, SIDE_Y:-1.0, CENTER:0.52, RAISE:1.85, ARC:2.55 };
+function foeSwings(k){ return FOE_SWING.ON && !!k && k.indexOf(FOE_SWING.VOX) === 0; }
 function rot2(x, z, pz, th){            // about an axis parallel to y at (0, pz)
   const c=Math.cos(th), s=Math.sin(th), dx=x, dz=z-pz;
   return [dx*c - dz*s, pz + dx*s + dz*c];
@@ -179,8 +184,40 @@ function foeDrop(legs){                 // keeps the feet on the floor as they s
   }
   return lowest;
 }
+// in step with foe.js swungMesh: rotate the sword side about the ELBOW in the
+// horizontal plane. `lamp` is the two forearms and the blade, and the lamp
+// faces leave an empty band at y -2..+2, so one lateral cut (SIDE_Y) takes the
+// sword arm and never the off hand.
+function swungMesh(mesh, k){
+  const S = FOE_SWING;
+  // 1. square the blade onto his forward axis (constant), 2. cut (k is 0..1).
+  // Both about the elbow. See FOE_SWING in config.js for why it is two turns.
+  const cy = Math.cos(S.CENTER), sy = Math.sin(S.CENTER);
+  const th = S.RAISE - S.ARC*k;
+  const cp = Math.cos(th), sp = Math.sin(th);
+  const out = [];
+  for(const f of mesh){
+    let my = 0;
+    for(const v of f.v) my += v[1];
+    my /= f.v.length;
+    // the sword side, and ONLY it: `lamp` is the two forearms and the blade, and
+    // the lamp faces leave an empty band at y -2..+2, so this cut can never
+    // catch the off hand. See FOE_SWING in config.js for the measurement.
+    if(!(f.c === 'lamp' && my < S.SIDE_Y)){ out.push(f); continue; }
+    out.push({ c:f.c, noCull:f.noCull, v: f.v.map(v => {
+      const dx = v[0] - S.PIVOT_X, dy = v[1] - S.PIVOT_Y;
+      const x1 = S.PIVOT_X + dx*cy - dy*sy;               // yaw onto the centreline
+      const y1 = S.PIVOT_Y + dx*sy + dy*cy;
+      const ex = x1 - S.PIVOT_X, ez = v[2] - S.PIVOT_Z;   // then pitch: the cut
+      return [S.PIVOT_X + ex*cp - ez*sp, y1, S.PIVOT_Z + ex*sp + ez*cp];
+    }) });
+  }
+  return out;
+}
 function posedMesh(mesh, pose){
   if(!pose) return mesh;                                 // pose 0 IS the drawing
+  if(pose >= FOE_RIG.POSES)
+    return swungMesh(mesh, FOE_SWING.POSES > 1 ? (pose-FOE_RIG.POSES)/(FOE_SWING.POSES-1) : 0);
   const ph=pose/FOE_RIG.POSES*Math.PI*2;
   const legs=foeLegs(ph), drop=foeDrop(legs);
   const out=[];
@@ -423,7 +460,9 @@ function syncModelUI(){
     if(stood) $('dist').value = 0.9;      // read further off than a car
     lastWasFig = stood;
   }
-  $('pose').max = FOE_RIG.POSES-1;
+  // a swinging model has FOE_SWING.POSES more frames after the walk cycle
+  const swings = fig && foeSwings(sel.value.split(' ')[0]);
+  $('pose').max = FOE_RIG.POSES - 1 + (swings ? FOE_SWING.POSES : 0);
 }
 sel.addEventListener('change', syncModelUI);
 syncModelUI();
@@ -500,6 +539,10 @@ $('bake').onclick=()=>{
 $('pose').addEventListener('input', ()=>{ $('walk').checked=false; });
 function draw(now){
   $('poseN').textContent = $('pose').value;
+  { const pv = parseInt($('pose').value)||0;
+    $('poseWhat').textContent = pv >= FOE_RIG.POSES
+      ? '\u2014 SLASH frame ' + (pv-FOE_RIG.POSES+1) + '/' + FOE_SWING.POSES
+      : '\u2014 walk ' + (pv+1) + '/' + FOE_RIG.POSES; }
   $('liftN').textContent = parseFloat($('lift').value).toFixed(2);
   $('vscN').textContent = $('vsc').value;
   const fr = parseInt($('fpres').value)||1;
