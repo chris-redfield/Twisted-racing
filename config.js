@@ -700,7 +700,19 @@ const FOE_SWING = {
                      // -0.70: through the centreline and down past horizontal.
   HIT_AT:  0.60,     // fraction through the swing the damage lands, so the blow
                      // connects at the blade's fastest point and not on windup
-  T:       0.55,     // seconds the whole slash takes
+  T:       0.44,     // seconds the whole slash takes. 0.55 first, then 20% off
+                     // on the user's call - "make the arm movement be like, 20%
+                     // faster". PURE PLAYBACK: the four frames are already baked
+                     // and foePose only maps elapsed swingT onto them, so this
+                     // costs no re-bake and does not touch the carve. At 0.44
+                     // each frame holds ~0.11 s, about 6.6 ticks at 60 fps, so
+                     // none of them is skipped. HIT_AT is a FRACTION, so the
+                     // contact frame moves with it and stays at the blade's
+                     // fastest point.
+                     //
+                     // It also shortens the whole cycle, T + CD, from 1.85 s to
+                     // 1.74 - about 6% more damage a second. CD is the knob if
+                     // the old rate is wanted back with the faster motion.
   REACH:     26,     // units it reaches - FOE_AI.STOP is 18, so he can hit from
                      // where he already chooses to stand, plus the blade.
   DMG_WALK:   7,     // on foot (WALK_HP 50). A guard's blow is 5 and a bolt 3:
