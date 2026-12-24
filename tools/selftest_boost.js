@@ -12,6 +12,8 @@
 'use strict';
 const path = require('path');
 const { load } = require('./headless.js');
+// every FAILURE also goes to selftest-failures.log - see tools/selftest_log.js
+const flog = require('./selftest_log.js').open('selftest_boost');
 
 const g = load(path.join(__dirname, '..', 'index.html'));
 const E = g.E;
@@ -20,7 +22,8 @@ let fails = 0, total = 0;
 function ok(name, cond, extra = '') {
   total++;
   if (cond) console.log(`  ok   ${name}`);
-  else { fails++; console.log(`  FAIL ${name}${extra ? '  <- ' + extra : ''}`); }
+  else { fails++; flog.fail(name, extra);
+         console.log(`  FAIL ${name}${extra ? '  <- ' + extra : ''}`); }
 }
 const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
 const head = (s) => console.log(`\n-- ${s}`);
@@ -123,4 +126,6 @@ for (let i = 1; i < rows.length; i++) if (E(`storeRowY(${i})`) < E(`storeRowY(${
 ok('no two row highlights overlap', overlap === false);
 
 console.log(`\n${total - fails}/${total} passed`);
+const wrote = flog.flush(total);
+if (wrote) console.log('failures appended to ' + wrote);
 process.exit(fails ? 1 : 0);

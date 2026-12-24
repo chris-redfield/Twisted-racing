@@ -10,6 +10,8 @@
 'use strict';
 const path = require('path');
 const { load } = require('./headless.js');
+// every FAILURE also goes to selftest-failures.log - see tools/selftest_log.js
+const flog = require('./selftest_log.js').open('selftest_foe');
 
 const g = load(path.join(__dirname, '..', 'index.html'));
 const E = g.E;
@@ -18,7 +20,8 @@ let fails = 0, total = 0;
 function ok(name, cond, extra = '') {
   total++;
   if (cond) console.log(`  ok   ${name}`);
-  else { fails++; console.log(`  FAIL ${name}${extra ? '  <- ' + extra : ''}`); }
+  else { fails++; flog.fail(name, extra);
+         console.log(`  FAIL ${name}${extra ? '  <- ' + extra : ''}`); }
 }
 const head = (s) => console.log(`\n-- ${s}`);
 
@@ -961,6 +964,18 @@ E('walkUp.sprint = 5');
 ok('the sprint track buys a bigger tank', E('walkStamMax()') > E('WALK_STAM'));
 
 head('the repair rig');
+// NOBODY SHOOTING, and this is not tidiness - it is the fix for a flake that
+// cost three sightings and never reproduced on demand. Earlier blocks leave
+// mad sentries standing around, foe.js gives each one a RANDOM first-shot
+// delay (`f.gunT = FOE_GUN.REST[0]*Math.random()`), and whether a bolt lands
+// inside the 60 frames below is therefore a coin flip. When one did, the
+// walker took 2 x FOE_GUN.DMG_WALK and this block reported
+//     held, standing still, he patches himself   <- 10 -> 4.0
+//     a hit breaks the repair
+// the second one because a bolt had just granted him 0.5 s of hit grace, so
+// the hurtWalker(1) below did nothing. The repair rig has nothing to do with
+// sentries; it should not be able to see one.
+E('clearFoes()');
 E('(function(){ walker.hp = 10; walker.rep = 0; keys[WALK_REPAIR_KEY] = true; })()');
 frame(60);
 const hpRep = E('walker.hp');
@@ -2398,4 +2413,6 @@ ok('and it leaves the menus alone', E('paused') === false);
 E('state = "play"');
 
 console.log(`\n${total - fails}/${total} passed`);
+const wrote = flog.flush(total);
+if (wrote) console.log('failures appended to ' + wrote);
 process.exit(fails ? 1 : 0);

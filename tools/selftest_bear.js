@@ -25,6 +25,8 @@
 const fs = require('fs');
 const path = require('path');
 const { load } = require('./headless.js');
+// every FAILURE also goes to selftest-failures.log - see tools/selftest_log.js
+const flog = require('./selftest_log.js').open('selftest_bear');
 
 const ROOT = path.join(__dirname, '..');
 const g = load(path.join(ROOT, 'index.html'));
@@ -34,7 +36,8 @@ let fails = 0, total = 0;
 function ok(name, cond, extra = '') {
   total++;
   if (cond) console.log(`  ok   ${name}`);
-  else { fails++; console.log(`  FAIL ${name}${extra ? '  <- ' + extra : ''}`); }
+  else { fails++; flog.fail(name, extra);
+         console.log(`  FAIL ${name}${extra ? '  <- ' + extra : ''}`); }
 }
 const head = (s) => console.log(`\n-- ${s}`);
 
@@ -157,4 +160,6 @@ if (E('CITY_BEARS.ON')) {
 }
 
 console.log(`\n${total - fails}/${total} passed`);
+const wrote = flog.flush(total);
+if (wrote) console.log('failures appended to ' + wrote);
 process.exit(fails ? 1 : 0);

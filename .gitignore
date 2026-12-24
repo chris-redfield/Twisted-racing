@@ -38,3 +38,6 @@ assets/enemies/samurai/textures/
 # the pack's 16-second animation take.
 assets/enemies/droid/source/
 assets/enemies/droid/textures/
+
+# failures captured by tools/selftest_log.js - local evidence, not history
+selftest-failures.log
