@@ -319,6 +319,43 @@ const FOE_RIG = {
                      // it - raise it if a turning sentry ever looks like it pops.
   HIP_Z:     11.0,   // world units: the height the legs swing about
   KNEE_Z:     6.5,   // ...and the height the shin folds back at
+                     //
+                     // THESE TWO ARE DEFAULTS, AND THEY ARE THE SENTRY'S. See
+                     // BY below: they are joint positions, so they only fit a
+                     // figure built in the sentry's proportions.
+  BY: {              // per-model overrides, keyed by the SPRITEVOX name's prefix
+    // Measured off each pack's own skeleton (the bone's world height at the
+    // pose that was carved, scaled to the 22-unit figure), not guessed:
+    //
+    //                   hip                knee
+    //   FOE_RIG        11.00  (50.0%)      6.50  (29.5%)
+    //   samurai        12.24  (55.7%)      6.29  (28.6%)
+    //   droid          13.60  (61.8%)      7.89  (35.9%)
+    //
+    // The samurai's knee lands within 0.2 of the default, which is why he
+    // walks acceptably on it and why nobody noticed this until the droid.
+    // The droid is long-legged and high-hipped - 61.8% against a human's ~53%
+    // - so the default pivots his thigh 2.6 units BELOW his hip and folds his
+    // shin 1.4 units below his knee: he breaks mid-thigh and mid-shin, where
+    // he has no joints, while his real ones stay rigid. That is the "weird"
+    // walk, and no amount of SWING/KNEE tuning fixes it, because the fault is
+    // WHERE it bends and not HOW FAR.
+    // HOLD: roles this model carries BELOW its hip that are not legs, on top
+    // of the always-gear `tyre`/`lamp`. Raising the droid's HIP_Z to his real
+    // joint put his PELVIS (`metal`, z 12.19..14.93) across the split line, so
+    // the rig halved it at y=0 and swung the halves opposite ways - his hips
+    // visibly tore apart in the stride poses. His pelvis is one body, so it
+    // rides with the torso. `metal` is his pelvis and nothing else; the sentry
+    // is full of `metal` and must keep swinging it, which is why this is
+    // per-model and not another global gear role.
+    droid:   { HIP_Z: 13.60, KNEE_Z: 7.89, HOLD: ['metal'] },
+    // THE SAMURAI IS DELIBERATELY NOT HERE. His measured joints are
+    // 12.24 / 6.29, so an entry would be defensible - but his walk was tuned
+    // against the default and signed off (the stance/plumb work on
+    // 2026-12-22), and his knee is within 0.2 of KNEE_Z anyway. Giving him his
+    // hip would lengthen his stride about 11% for nobody's benefit. Add it
+    // only if someone asks for his walk to change.
+  },
   SWING:     0.35,   // radians at the extreme of the stride (20 degrees)
   KNEE:      0.50,   // radians the knee folds at mid-swing (29 degrees).
                      // Not decoration: with a straight leg the cycle is a pure
@@ -928,6 +965,23 @@ const CITY_SAMURAI = {
                           // their own reasons and speeds; these just patrol.
   SEED:   5521,           // their own stream, so adding them does not reshuffle
                           // the movers or the standers (the FOE_POP.SEED rule)
+};
+
+// 3e-iii. THE SECURITY DROIDS, the other crowd at the gate.
+//
+// tools/figures/droid.json -> assets/enemies/droid-*.js. Carved from a pack
+// whose pose lives in ANIMATION CURVES rather than in its bones, so the base
+// mesh is its standing idle, sampled at 10.0s (see the recipe's _input note).
+// He walks on FOE_RIG like everything else here - the pack's own 1.167s walk
+// cycle is NOT what you see in game, only in .shots/droid-anim.html.
+const CITY_DROIDS = {
+  ON:     true,
+  VOX:    'droid@144',    // the detailed carve: 8,610 faces against the 96's
+                          // 3,597, and at 324 KB still half the samurai's 144
+  COUNT:     4,
+  BLOCKS:    6,
+  SPD:    34.0,           // longer legs than the samurai's 30, so a shade faster
+  SEED:   4409,           // his own stream (the FOE_POP.SEED rule)
 };
 
 // 3e-iv. THE PINK BEARS - the first foe that is ARTWORK and not a model.

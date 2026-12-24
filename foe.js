@@ -215,7 +215,7 @@ function foeCellEnsure(sp, p, fr){
   // `rig:false` is a TURRET: it has no legs, and posedMesh would split it at
   // FOE_RIG.HIP_Z (11 units, measured off the sentry) and swing the bottom half
   // of a gun emplacement like a pair of thighs.
-  const pm = sp.pm[p] || (sp.pm[p] = sp.rig === false ? sp.mesh : posedMesh(sp.mesh, p));
+  const pm = sp.pm[p] || (sp.pm[p] = sp.rig === false ? sp.mesh : posedMesh(sp.mesh, p, sp.rz));
   // one scratch canvas for every sheet, resized when it has to be. A fresh
   // canvas was affordable once per strip and is not once per cell.
   if(!foeScratch) foeScratch = document.createElement('canvas');
@@ -269,6 +269,7 @@ function foeSheetNew(mesh, col, ky, kz, vsc, lift, opt){
   cv.width = fw*n; cv.height = fh*P;
   return { cv, n, fw, fh, poses:P, mesh, col, ky, kz, vsc, lift,
            rig: opt.rig !== false,
+           rz: opt.rz || FOE_RIG,          // this figure's joint heights: foeRigZ
            ax: fw/2,
            ay: fh - vsc - R*ky*vsc,       // model z=0 (the feet) near the bottom
            pm: new Array(P),               // posedMesh per pose, built on demand
@@ -305,7 +306,7 @@ function bakeFoeSheet(col, want){
   // frame the first sentry came into sight, which is the worst frame in the game
   // to spend it on. The draw path pulls the one cell it needs, foeWarm the rest.
   const sp = foeSheetNew(MODELS[mi], col, KY_FPS, KZ_FPS, FOE_VSC, FOE_LIFT,
-                         { poses: foePoseCount(k) });
+                         { poses: foePoseCount(k), rz: foeRigZ(k) });
   return (foeSheets[k] = sp);
 }
 
@@ -339,7 +340,7 @@ function bakeFoe2D(col, want){
   // scale by zk. Latent until something eases the zoom, catastrophic then.
   const S0 = S; S = PX*homeZoom();
   let sp;
-  try { sp = foeSheetNew(MODELS[mi], col, KY, KZ, S, FOE_LIFT_2D); sp.S = S; }
+  try { sp = foeSheetNew(MODELS[mi], col, KY, KZ, S, FOE_LIFT_2D, { rz: foeRigZ(k) }); sp.S = S; }
   finally { S = S0; }
   return (foeSheets2D[k] = sp);
 }
@@ -431,6 +432,25 @@ function rot2(x, z, pz, th){            // about an axis parallel to y at (0, pz
   return [dx*c - dz*s, pz + dx*s + dz*c];
 }
 // the two leg angles at a point in the cycle. +ve swings the foot forward.
+// WHERE THIS FIGURE'S JOINTS ARE. FOE_RIG.HIP_Z/KNEE_Z were measured off the
+// sentry, and they are JOINT POSITIONS - they only fit a body in the sentry's
+// proportions. FOE_RIG.BY carries a per-model override, keyed by the start of
+// the SPRITEVOX name, and this resolves it once so the pose maths can take it
+// as an argument instead of reading the global.
+const foeRigZCache = Object.create(null);
+function foeRigZ(k){
+  if(!k) return FOE_RIG;
+  const hit = foeRigZCache[k];
+  if(hit) return hit;
+  let z = FOE_RIG;
+  const by = FOE_RIG.BY;
+  if(by) for(const pre in by){
+    if(k.indexOf(pre) === 0){ z = { HIP_Z: by[pre].HIP_Z, KNEE_Z: by[pre].KNEE_Z,
+                                   HOLD: by[pre].HOLD }; break; }
+  }
+  return (foeRigZCache[k] = z);
+}
+
 function foeLegs(ph){
   const S = FOE_RIG.SWING, K = FOE_RIG.KNEE;
   const si = Math.sin(ph), co = Math.cos(ph);
@@ -443,11 +463,12 @@ function foeLegs(ph){
 // lifts them further, so the body has to come DOWN by however far the lower foot
 // ended up - otherwise the sentry walks on tiptoe and bobs the wrong way. Rather
 // than model it, put a foot through the same transform and read its height off.
-function foeDrop(legs){
+function foeDrop(legs, rz){
+  rz = rz || FOE_RIG;
   let lowest = Infinity;
   for(const L of legs){
-    let [x, z] = rot2(0, 0, FOE_RIG.KNEE_Z, -L.knee);   // shin folds back
-    [x, z] = rot2(x, z, FOE_RIG.HIP_Z, L.th);           // ...then the whole leg swings
+    let [x, z] = rot2(0, 0, rz.KNEE_Z, -L.knee);        // shin folds back
+    [x, z] = rot2(x, z, rz.HIP_Z, L.th);                // ...then the whole leg swings
     if(z < lowest) lowest = z;
   }
   return lowest;
@@ -488,14 +509,15 @@ function swungMesh(mesh, k){
   return out;
 }
 
-function posedMesh(mesh, pose){
+function posedMesh(mesh, pose, rz){
   if(!pose) return mesh;                                 // pose 0 IS the drawing
   if(typeof FOE_SWING !== 'undefined' && pose >= FOE_RIG.POSES){
     const i = pose - FOE_RIG.POSES;
     return swungMesh(mesh, FOE_SWING.POSES > 1 ? i/(FOE_SWING.POSES - 1) : 0);
   }
+  rz = rz || FOE_RIG;                                    // see foeRigZ
   const ph = pose/FOE_RIG.POSES*Math.PI*2;
-  const legs = foeLegs(ph), drop = foeDrop(legs);
+  const legs = foeLegs(ph), drop = foeDrop(legs, rz);
   const out = [];
   for(const f of mesh){
     let cy = 0, cz = 0;
@@ -512,14 +534,15 @@ function posedMesh(mesh, pose){
     //
     // This is a no-op for the sentry: sprite_voxelize.py's ROLES has no `tyre`
     // at all, and its only `lamp` is the visor, which is nowhere near the hip.
-    const gear = f.c === 'tyre' || f.c === 'lamp';
-    const L = (!gear && cz < FOE_RIG.HIP_Z) ? legs[cy >= 0 ? 0 : 1] : null;
-    const shin = L && cz < FOE_RIG.KNEE_Z;
+    const gear = f.c === 'tyre' || f.c === 'lamp' ||
+                 (rz.HOLD && rz.HOLD.indexOf(f.c) >= 0);   // per-model: FOE_RIG.BY
+    const L = (!gear && cz < rz.HIP_Z) ? legs[cy >= 0 ? 0 : 1] : null;
+    const shin = L && cz < rz.KNEE_Z;
     out.push({ c:f.c, noCull:f.noCull, v: f.v.map(v => {
       if(!L) return [v[0], v[1], v[2] - drop];
       let x = v[0], z = v[2];
-      if(shin) [x, z] = rot2(x, z, FOE_RIG.KNEE_Z, -L.knee);
-      [x, z] = rot2(x, z, FOE_RIG.HIP_Z, L.th);
+      if(shin) [x, z] = rot2(x, z, rz.KNEE_Z, -L.knee);
+      [x, z] = rot2(x, z, rz.HIP_Z, L.th);
       return [x, v[1], z - drop];
     }) });
   }
@@ -1028,7 +1051,7 @@ function updateFoes(dt){
 const foePlans = new Map();       // chunk key -> [{key, x, y, a}]
 const foeLive = new Set();        // sentry keys that have a body right now
 const foeKilled = new Set();      // ...and the ones wrecked this run
-function clearFoeWorld(){ samuraiDone = false; bearsDone = false; foeLive.clear(); foeKilled.clear(); foePlans.clear();
+function clearFoeWorld(){ samuraiDone = false; bearsDone = false; droidsDone = false; foeLive.clear(); foeKilled.clear(); foePlans.clear();
   if(typeof clearWalkWorld === 'function') clearWalkWorld(); }
 
 // Somewhere to stand on a block: its PAVEMENT, the band between the lot's edge
@@ -1527,6 +1550,46 @@ function cityBears(){
     walkLive.add(rt.key);
   }
   bearsDone = true;
+}
+
+// --------------------------------------------------------------- the droids
+// Third crowd at the gate, and the same staging again (see the note on
+// cityBears about why these are not folded into one helper yet).
+let droidsDone = false;
+function cityResetDroids(){ droidsDone = false; }
+function cityDroids(){
+  if(droidsDone || !enemiesOn) return;
+  if(typeof CITY_DROIDS === 'undefined' || !CITY_DROIDS.ON) return;
+  if(typeof SPRITEVOX === 'undefined' || !SPRITEVOX || !SPRITEVOX[CITY_DROIDS.VOX]) return;
+  const T = cityTarget();
+  const k0 = Math.floor(T.y/CITY_CH);
+  const rings = [];
+  for(const k of [k0, k0 - 1]) for(const side of [-1, 1]){
+    const ch = cityChunk(k, side);
+    if(!ch) continue;
+    for(const b of ch.blocks || []){
+      const r = walkRing(b);
+      if(r) rings.push({ r, ck: k + ':' + side,
+                         d: Math.hypot((b.x0 + b.x1)/2 - T.x, (b.y0 + b.y1)/2 - T.y) });
+    }
+  }
+  if(!rings.length) return;                       // city not built here yet
+  rings.sort((a, b) => a.d - b.d);
+  const pick = rings.slice(0, Math.max(1, CITY_DROIDS.BLOCKS));
+  const rng = cityRng(hash3(k0, 13, CITY_DROIDS.SEED)*4294967296);
+  for(let i = 0; i < CITY_DROIDS.COUNT; i++){
+    const g = pick[(i + 2) % pick.length];        // offset again, off the samurai's blocks
+    const dir = rng.next() < 0.5 ? -1 : 1;
+    const rt = { loop:true, ring:g.r, spd:CITY_DROIDS.SPD, span:dir,
+                 s0: rng.next()*g.r.per, t0: rng.next()*120,
+                 key: 'droid:' + i, ck: g.ck, reason: 'droid' };
+    const p = walkAt(rt, matchTime);
+    const f = spawnFoe(p.x, p.y, p.a, CITY_DROIDS.VOX);
+    f.key = rt.key; f.ck = rt.ck; f.route = rt; f.reason = rt.reason;
+    f.phase = p.phase; f.walk = p.walk;
+    walkLive.add(rt.key);
+  }
+  droidsDone = true;
 }
 
 function cityWalkersOff(){

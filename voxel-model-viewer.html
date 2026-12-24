@@ -171,7 +171,14 @@ function voxMesh(d){
 // --------------------------------------------- the sentry's walk rig (foe.js copy)
 // Measured off sentry@96: 22.0 tall, 12.4 wide, 4.4 deep; the legs part below z=11.
 const FOE_RIG = { POSES:6, YAWS:16, HIP_Z:11.0, KNEE_Z:6.5, SWING:0.35, KNEE:0.50,
-                  STRIDE:26, WALK_SPD:30 };
+                  STRIDE:26, WALK_SPD:30,
+  // in step with config.js FOE_RIG.BY. HIP_Z/KNEE_Z above are the SENTRY's
+  // joints; a figure with other proportions needs its own or it bends where it
+  // has no joint. Measured off each pack's skeleton, scaled to 22 units:
+  //   sentry 11.00/6.50   samurai 12.24/6.29   droid 13.60/7.89
+  // The samurai is deliberately absent: his walk was tuned against the
+  // default and signed off. See the longer note in config.js.
+  BY: { droid: { HIP_Z: 13.60, KNEE_Z: 7.89, HOLD: ['metal'] } } };
 const FOE_LIFT = 1.9, FOE_LIFT_2D = 1.4, FOE_COL = '#a8b6d4';
 // in step with config.js FOE_SWING - the samurai's slash. Poses FOE_RIG.POSES
 // and up are swing frames, so a model that swings shows 6 walk + 4 slash.
@@ -182,16 +189,34 @@ function rot2(x, z, pz, th){            // about an axis parallel to y at (0, pz
   const c=Math.cos(th), s=Math.sin(th), dx=x, dz=z-pz;
   return [dx*c - dz*s, pz + dx*s + dz*c];
 }
+// WHERE THIS FIGURE'S JOINTS ARE (foe.js copy - keep them in step). HIP_Z and
+// KNEE_Z were measured off the SENTRY and are joint positions, so they only fit
+// a body in the sentry's proportions; FOE_RIG.BY overrides them per model.
+const foeRigZCache = Object.create(null);
+function foeRigZ(k){
+  if(!k) return FOE_RIG;
+  const hit = foeRigZCache[k];
+  if(hit) return hit;
+  let z = FOE_RIG;
+  const by = FOE_RIG.BY;
+  if(by) for(const pre in by){
+    if(k.indexOf(pre) === 0){ z = { HIP_Z: by[pre].HIP_Z, KNEE_Z: by[pre].KNEE_Z,
+                                   HOLD: by[pre].HOLD }; break; }
+  }
+  return (foeRigZCache[k] = z);
+}
+
 function foeLegs(ph){
   const S=FOE_RIG.SWING, K=FOE_RIG.KNEE, si=Math.sin(ph), co=Math.cos(ph);
   return [{ th: S*si, knee: K*Math.max(0, co) },      // the +y leg
           { th:-S*si, knee: K*Math.max(0,-co) }];     // ...and the -y one, half a cycle off
 }
-function foeDrop(legs){                 // keeps the feet on the floor as they swing
+function foeDrop(legs, rz){             // keeps the feet on the floor as they swing
+  rz = rz || FOE_RIG;
   let lowest=Infinity;
   for(const L of legs){
-    let [x,z]=rot2(0,0,FOE_RIG.KNEE_Z,-L.knee);
-    [x,z]=rot2(x,z,FOE_RIG.HIP_Z,L.th);
+    let [x,z]=rot2(0,0,rz.KNEE_Z,-L.knee);
+    [x,z]=rot2(x,z,rz.HIP_Z,L.th);
     if(z<lowest) lowest=z;
   }
   return lowest;
@@ -226,12 +251,13 @@ function swungMesh(mesh, k){
   }
   return out;
 }
-function posedMesh(mesh, pose){
+function posedMesh(mesh, pose, rz){
   if(!pose) return mesh;                                 // pose 0 IS the drawing
   if(pose >= FOE_RIG.POSES)
     return swungMesh(mesh, FOE_SWING.POSES > 1 ? (pose-FOE_RIG.POSES)/(FOE_SWING.POSES-1) : 0);
+  rz = rz || FOE_RIG;                                    // see foeRigZ
   const ph=pose/FOE_RIG.POSES*Math.PI*2;
-  const legs=foeLegs(ph), drop=foeDrop(legs);
+  const legs=foeLegs(ph), drop=foeDrop(legs, rz);
   const out=[];
   for(const f of mesh){
     let cy=0, cz=0;
@@ -243,14 +269,15 @@ function posedMesh(mesh, pose){
     // grabbed the sword as part of that leg and walked it. `tyre` and `lamp`
     // are gear here, and gear is carried. A no-op for the sentry, which has no
     // `tyre` at all and whose only `lamp` is the visor.
-    const gear = f.c === 'tyre' || f.c === 'lamp';
-    const L = (!gear && cz < FOE_RIG.HIP_Z) ? legs[cy>=0?0:1] : null;
-    const shin = L && cz < FOE_RIG.KNEE_Z;
+    const gear = f.c === 'tyre' || f.c === 'lamp' ||
+                 (rz.HOLD && rz.HOLD.indexOf(f.c) >= 0);   // per-model: FOE_RIG.BY
+    const L = (!gear && cz < rz.HIP_Z) ? legs[cy>=0?0:1] : null;
+    const shin = L && cz < rz.KNEE_Z;
     out.push({ c:f.c, noCull:f.noCull, v: f.v.map(v=>{
       if(!L) return [v[0], v[1], v[2]-drop];
       let x=v[0], z=v[2];
-      if(shin) [x,z]=rot2(x,z,FOE_RIG.KNEE_Z,-L.knee);
-      [x,z]=rot2(x,z,FOE_RIG.HIP_Z,L.th);
+      if(shin) [x,z]=rot2(x,z,rz.KNEE_Z,-L.knee);
+      [x,z]=rot2(x,z,rz.HIP_Z,L.th);
       return [x, v[1], z-drop];
     }) });
   }
@@ -537,7 +564,8 @@ $('bake').onclick=()=>{
   const yawN = fig ? FOE_RIG.YAWS : 32;
   const opt = { feet:stood, lift:stood?FOE_LIFT:1 };
   const posed = [];
-  for(let p=0;p<(fig?FOE_RIG.POSES:1);p++) posed.push(fig?posedMesh(base,p):base);
+  const rzSel = foeRigZ(sel.value);
+  for(let p=0;p<(fig?FOE_RIG.POSES:1);p++) posed.push(fig?posedMesh(base,p,rzSel):base);
   const t0=performance.now();
   for(let f=0;f<n;f++) frameCanvas(posed[f%posed.length], f/yawN*Math.PI*2, col, SGAME, KY, KZ, true, {feet:stood,lift:stood?FOE_LIFT_2D:1});
   const t1=performance.now();
@@ -573,7 +601,7 @@ function draw(now){
     $('pose').value = Math.floor(poseT) % FOE_RIG.POSES;
   }
   const pose = fig ? (parseInt($('pose').value)||0) : 0;
-  const mesh = fig ? posedMesh(base, pose) : base;
+  const mesh = fig ? posedMesh(base, pose, foeRigZ(sel.value)) : base;
   const liftUI = parseFloat($('lift').value);
   // the game uses a different lift per camera; keep that ratio as the slider moves
   const lift2D = stood ? liftUI*(FOE_LIFT_2D/FOE_LIFT) : 1;   // keep the game's FP:top-down ratio

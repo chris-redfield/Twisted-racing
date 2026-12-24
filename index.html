@@ -31,6 +31,10 @@
      FIGURE, not a sentry variant: foe.js keys meshes and sheets by SPRITEVOX
      name, so spawnFoe's `vox` argument is all that fields him. -->
 <script src="assets/enemies/samurai-144.js"></script>
+<!-- the security droids (tools/figures/droid.json). The first pack here whose
+     pose lived in animation curves - tools/fbx_anim.py pulls the standing
+     idle out of its 16s take, and that idle is what gets carved. -->
+<script src="assets/enemies/droid-144.js"></script>
 <!-- THE 2D FOE PATH IS LIVE BUT UNUSED. assets/enemies/bear-2d.js is packed
      and kept, and foe.js's foeSpriteSheet() still reads FOE_SPRITES, but the
      pink bear is out of the city (CITY_BEARS.ON is false) so his 234 KB of
@@ -1377,6 +1381,7 @@ function cityStep(dt){
   if(!(dcq && dcq.inside)) citySentries();   // foe.js: scatter them by block, cull what you left
   cityWalkers();                   // ...and the SEPARATE moving population (FOE_WALK)
   citySamurai();                   // ...and the four samurai at the city's gate (CITY_SAMURAI)
+  cityDroids();                    // ...and four security droids (CITY_DROIDS)
   cityBears();                     // a no-op while CITY_BEARS.ON is false - the 2D foe path, kept
   foeRam();                        // ...and a car that drives into one
   if(onFoot) for(const c of cars){
