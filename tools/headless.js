@@ -53,10 +53,34 @@ function load(file){
     localStorage: { getItem: k => store[k] || null, setItem: (k,v) => { store[k] = String(v); } },
     setTimeout: () => 0,
     // Image: the on-foot pistol's viewmodel asks for one as soon as it draws
-    // (fpsgun.js, 2026-11-08). It never loads here, so `complete` stays false and
-    // the code takes its own "no picture yet" path - which is what we want.
-    Image: class { constructor(){ this.complete = false; this.naturalWidth = 0; this.naturalHeight = 0; }
-                   addEventListener(){} },
+    // (fpsgun.js, 2026-11-08). A plain path never loads here, so `complete`
+    // stays false and the code takes its own "no picture yet" path.
+    //
+    // A data: URL DOES load, because otherwise this harness cannot see a whole
+    // class of content. The 2D foes (FOE_SPRITES, assets/enemies/bear-2d.js)
+    // only exist once their Image fires onload, so with a stub that never
+    // fires, cityBears() returns early forever and every test over them passes
+    // while testing NOTHING. The pixels are not needed - drawImage is a noop
+    // here - only the size and the callback, and a PNG's IHDR gives the size
+    // from its first 24 bytes. onload is called synchronously on assignment;
+    // the sandbox's setTimeout is a noop, so there is nothing to defer onto.
+    Image: class {
+      constructor(){ this.complete = false; this.naturalWidth = 0; this.naturalHeight = 0;
+                     this.width = 0; this.height = 0; this.onload = null; this.onerror = null; }
+      addEventListener(k, fn){ if(k === 'load') this.onload = fn; if(k === 'error') this.onerror = fn; }
+      set src(v){
+        this._src = v;
+        const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(v || '');
+        if(!m){ if(this.onerror) this.onerror(); return; }
+        const b = Buffer.from(m[1], 'base64');
+        if(b.length < 24 || b.readUInt32BE(12) !== 0x49484452){ if(this.onerror) this.onerror(); return; }
+        this.naturalWidth = this.width = b.readUInt32BE(16);
+        this.naturalHeight = this.height = b.readUInt32BE(20);
+        this.complete = true;
+        if(this.onload) this.onload();
+      }
+      get src(){ return this._src; }
+    },
     Path2D, Math, Date, console, JSON,
     Uint8ClampedArray, Float32Array, Object, Array, String, Number,
     parseInt, parseFloat, isNaN

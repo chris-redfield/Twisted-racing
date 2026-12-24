@@ -94,6 +94,51 @@ function foeImagesReady(){
 }
 function foeFrame(){ return foeImg.frames.sentry_idle || foeImg.frames[Object.keys(foeImg.frames)[0]] || null; }
 
+// -------------------------------------------------------- 2D TURNAROUND FOES
+// A foe that is hand-drawn art and nothing else: no mesh, no carve, no bake.
+// tools/sprite_sheet_2d.py packs a turnaround sheet into FOE_SPRITES (see
+// assets/enemies/bear-2d.js) and this hands the draw paths an object with the
+// SAME shape a baked voxel sheet has - {cv, n, fw, fh, vsc, ax, ay, poses,
+// cell, left} - so drawFoeBillboard, drawFoe2D and hitFrame all work on it
+// unchanged. That contract is the whole trick; nothing downstream knows.
+//
+// `cell` arrives FULL and `left` is 0, because there is nothing to render: the
+// art is already the sheet. That also makes foeCellEnsure a no-op on these
+// (it returns the moment it sees the byte set) and keeps foeWarm off them.
+//
+// sp.cv is the Image itself rather than a canvas. drawImage takes either, the
+// data URL is same-origin so the canvas stays readable for the ASCII pass, and
+// blitting it into a canvas first would only cost a copy.
+const foeSpriteCache = Object.create(null);
+function foeSpriteSheet(name){
+  if(!name || typeof FOE_SPRITES === 'undefined' || !FOE_SPRITES) return null;
+  const d = FOE_SPRITES[name];
+  if(!d) return null;
+  let sp = foeSpriteCache[name];
+  if(sp === undefined){                       // start the one load, once
+    const im = new Image();
+    sp = foeSpriteCache[name] = { ready:false, img:im };
+    im.onload = () => {
+      const n = d.n;
+      foeSpriteCache[name] = {
+        ready:true, sprite:true, cv:im, n, fw:d.fw, fh:d.fh, poses:1,
+        vsc:d.vsc, ax:d.ax, ay:d.ay,
+        off: d.off|0, dir: d.dir || 1,
+        cell: new Uint8Array(n).fill(1), left:0, pm:[null], rig:false
+      };
+    };
+    im.onerror = () => { foeSpriteCache[name] = { ready:false, broken:true }; };
+    im.src = d.src;
+  }
+  return sp && sp.ready ? sp : null;
+}
+// the game's frame number -> the column the artist actually drew. See the long
+// note in tools/sprite_sheet_2d.py: a baked sheet puts the camera-facing view
+// at column n/4, and a hand-drawn turnaround starts wherever it starts.
+function foeSpriteCol(sp, fr){
+  return ((sp.off + sp.dir*fr) % sp.n + sp.n) % sp.n;
+}
+
 // ------------------------------------------------------------ the voxel model
 // The same sprite, carved into voxels by tools/sprite_voxelize.py and baked
 // through rasterCar exactly like a car: 32 yaw frames and a white flash row, so
@@ -341,6 +386,21 @@ function drawTurret2D(f){
 function drawFoe2D(f){
   if(f.dead) return;
   if(f.turret){ drawTurret2D(f); return; }
+  // the 2D foe again. No zk here: a drawn sheet is not baked at a zoom, so it
+  // scales off S directly rather than off the S it happened to be baked at.
+  const spr = f.sprite ? foeSpriteSheet(f.sprite) : null;
+  if(spr){
+    const p = toScreen(f.x, f.y, 0);
+    const TAU = Math.PI*2;
+    const a = (((f.a || 0) % TAU) + TAU) % TAU;
+    const fr = foeSpriteCol(spr, Math.round(a/TAU*spr.n) % spr.n);
+    const k = S/spr.vsc;
+    const dx = Math.round(p.x - spr.ax*k), dy = Math.round(p.y - spr.ay*k);
+    const w = Math.round(spr.fw*k), h = Math.round(spr.fh*k);
+    if(f.hurtFlash > 0) ctx.drawImage(hitFrame(spr, fr, 0, FOE_HIT_LIFT), 0, 0, spr.fw, spr.fh, dx, dy, w, h);
+    else                ctx.drawImage(spr.cv, fr*spr.fw, 0, spr.fw, spr.fh, dx, dy, w, h);
+    return;
+  }
   const sp = bakeFoe2D(FOE_COL, f.vox);
   if(!sp) return;
   const zk = S/sp.S;                             // 1 except while the zoom eases
@@ -968,7 +1028,7 @@ function updateFoes(dt){
 const foePlans = new Map();       // chunk key -> [{key, x, y, a}]
 const foeLive = new Set();        // sentry keys that have a body right now
 const foeKilled = new Set();      // ...and the ones wrecked this run
-function clearFoeWorld(){ samuraiDone = false; foeLive.clear(); foeKilled.clear(); foePlans.clear();
+function clearFoeWorld(){ samuraiDone = false; bearsDone = false; foeLive.clear(); foeKilled.clear(); foePlans.clear();
   if(typeof clearWalkWorld === 'function') clearWalkWorld(); }
 
 // Somewhere to stand on a block: its PAVEMENT, the band between the lot's edge
@@ -1423,6 +1483,52 @@ function citySamurai(){
   samuraiDone = true;
 }
 
+// ---------------------------------------------------------------- the bears
+// The same staging as citySamurai, and deliberately a near-copy of it rather
+// than a shared helper: the two differ in what they spawn (a SPRITEVOX name vs
+// a FOE_SPRITES one) and in nothing else yet, and folding them together now
+// would bake in the assumption that every future gate-crowd works this way.
+let bearsDone = false;
+function cityResetBears(){ bearsDone = false; }
+function cityBears(){
+  if(bearsDone || !enemiesOn) return;
+  if(typeof CITY_BEARS === 'undefined' || !CITY_BEARS.ON) return;
+  // the art has to be IN before they are placed: foeSpriteSheet returns null
+  // until the Image decodes, and a bear spawned before then would be invisible
+  // for a frame or two with no sheet to measure him against.
+  if(!foeSpriteSheet(CITY_BEARS.SPRITE)) return;
+  const T = cityTarget();
+  const k0 = Math.floor(T.y/CITY_CH);
+  const rings = [];
+  for(const k of [k0, k0 - 1]) for(const side of [-1, 1]){
+    const ch = cityChunk(k, side);
+    if(!ch) continue;
+    for(const b of ch.blocks || []){
+      const r = walkRing(b);
+      if(r) rings.push({ r, ck: k + ':' + side,
+                         d: Math.hypot((b.x0 + b.x1)/2 - T.x, (b.y0 + b.y1)/2 - T.y) });
+    }
+  }
+  if(!rings.length) return;                       // city not built here yet
+  rings.sort((a, b) => a.d - b.d);
+  const pick = rings.slice(0, Math.max(1, CITY_BEARS.BLOCKS));
+  const rng = cityRng(hash3(k0, 11, CITY_BEARS.SEED)*4294967296);
+  for(let i = 0; i < CITY_BEARS.COUNT; i++){
+    const g = pick[(i + 1) % pick.length];        // offset from the samurai's pick
+    const dir = rng.next() < 0.5 ? -1 : 1;
+    const rt = { loop:true, ring:g.r, spd:CITY_BEARS.SPD, span:dir,
+                 s0: rng.next()*g.r.per, t0: rng.next()*120,
+                 key: 'bear:' + i, ck: g.ck, reason: 'bear' };
+    const p = walkAt(rt, matchTime);
+    const f = spawnFoe(p.x, p.y, p.a);
+    f.sprite = CITY_BEARS.SPRITE;     // <- the only thing that makes him 2D
+    f.key = rt.key; f.ck = rt.ck; f.route = rt; f.reason = rt.reason;
+    f.phase = p.phase; f.walk = p.walk;
+    walkLive.add(rt.key);
+  }
+  bearsDone = true;
+}
+
 function cityWalkersOff(){
   for(let i = foes.length - 1; i >= 0; i--) if(foes[i].route) foes.splice(i, 1);
   walkLive.clear();
@@ -1438,6 +1544,34 @@ function drawFoeBillboard(f, sx, ground, scale, perp, camX, camY){
   const h = FOE.H*scale;
   if(h < 1) return;
   const fog0 = Math.min(0.78, perp/FOE.FADE);
+
+  // A 2D foe takes the same path as a voxel one, with the sheet coming from the
+  // art instead of a bake and the column going through foeSpriteCol. It is
+  // deliberately NOT inside the FOE_RENDER === 'vox' test: that switch picks
+  // between a sentry's carve and its flat billboard, and a bear has only ever
+  // been a picture, so X should not blank him.
+  const spr = f.sprite ? foeSpriteSheet(f.sprite) : null;
+  if(spr){
+    const look = Math.atan2(f.y - camY, f.x - camX);
+    const TAU = Math.PI*2;
+    let yaw = (f.a || 0) - look - Math.PI/2;
+    yaw = ((yaw % TAU) + TAU) % TAU;
+    const fr = foeSpriteCol(spr, Math.round(yaw/TAU*spr.n) % spr.n);
+    const k = scale/spr.vsc;
+    // THE BOB. The sheet is a turnaround, not a walk - there are no leg frames
+    // to play - so a walking bear would otherwise slide along upright like a
+    // chess piece. A half-pixel rise on his own stride clock reads as a waddle
+    // and costs nothing. Still, not a substitute for frames: see CITY_BEARS.
+    const bob = (f.walk && FOE_SPRITE_BOB) ? Math.abs(Math.sin((f.phase || 0)*Math.PI*2))*FOE_SPRITE_BOB*scale : 0;
+    const dx = sx - spr.ax*k, dy = ground - spr.ay*k - bob;
+    const w = spr.fw*k, hh = spr.fh*k;
+    rcCtx.globalAlpha = 1 - fog0*0.55;
+    if(f.hurtFlash > 0) rcCtx.drawImage(hitFrame(spr, fr, 0, asciiMode ? 0 : FOE_HIT_LIFT),
+                                        0, 0, spr.fw, spr.fh, dx, dy, w, hh);
+    else                rcCtx.drawImage(spr.cv, fr*spr.fw, 0, spr.fw, spr.fh, dx, dy, w, hh);
+    rcCtx.globalAlpha = 1;
+    return;
+  }
 
   if(FOE_RENDER === 'vox'){
     const sp = bakeFoeSheet(FOE_COL, f.vox);

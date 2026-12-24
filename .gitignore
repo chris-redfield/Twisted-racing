@@ -28,3 +28,13 @@ assets/**/*.zip
 # what they told us is written down in assets/enemies/samurai/PALETTE.md.
 assets/enemies/samurai/source/
 assets/enemies/samurai/textures/
+
+# ---------------------------------------------------------------------------
+# THE DROID'S SOURCE PACK, same reasoning as the samurai above: a 12 MB FBX and
+# 23 MB of 4K PBR maps, read exactly once by the carve to make
+# assets/enemies/droid-*.js, which are what the viewer and the game load.
+# droid-posed.obj is derived too - tools/figures/droid.json records the exact
+# command that rebuilds it, including the --at-time that picks the idle out of
+# the pack's 16-second animation take.
+assets/enemies/droid/source/
+assets/enemies/droid/textures/

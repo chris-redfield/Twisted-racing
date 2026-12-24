@@ -49,6 +49,7 @@ import argparse, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 from read_fbx import parse, _props70, _matrix, _tris, read_fbx
+from fbx_anim import read_curves, pose_props
 
 
 # A BODY REGION per vertex, from the skin weights. The pack's six materials do
@@ -59,18 +60,36 @@ from read_fbx import parse, _props70, _matrix, _tris, read_fbx
 # names its dominant bone, so the bones are grouped into regions and the region
 # is carried alongside the material. `top_mat@head` and `top_mat@forearm` are
 # then two different things, and the recipe can role them apart.
+# BODY REGIONS, matched against bone names CASE-INSENSITIVELY and across more
+# than one naming convention. The samurai is a Character Creator rig
+# (`CC_Base_L_Thigh`, `CC_Base_R_Hand`); the droid is an MMD-derived one and
+# spells the same joints `l_thigh`, `l_wrist`, `l_clav`, `spineA`. Matching
+# case-sensitively on the CC spellings alone sent EVERY droid bone to the
+# `torso` fallback, which silently collapses the whole figure into one region
+# and throws away the only lever a 3-material pack has for role contrast.
 REGIONS = [
-    ('head',     ('Head', 'Neck', 'Jaw', 'Eye')),
-    ('hand',     ('Hand', 'Index', 'Mid1', 'Mid2', 'Mid3', 'Ring', 'Pinky', 'Thumb')),
-    ('forearm',  ('Forearm',)),
-    ('upperarm', ('Upperarm', 'Clavicle', 'Shoulder')),
-    ('leg',      ('Thigh', 'Calf', 'Foot', 'Toe', 'Knee')),
-    ('pelvis',   ('Pelvis', 'Hip')),
-    ('torso',    ('Spine', 'Breast', 'Rib', 'Waist')),
+    ('head',     ('head', 'neck', 'jaw', 'eye')),
+    ('hand',     ('hand', 'wrist', 'index', 'mid1', 'mid2', 'mid3',
+                  'ring', 'pinky', 'thumb', 'finmid', 'carpal')),
+    ('forearm',  ('forearm', 'elbow')),
+    ('upperarm', ('upperarm', 'clav', 'shoulder')),
+    ('leg',      ('thigh', 'calf', 'foot', 'toe', 'knee', 'ankle', 'ball', 'shin')),
+    ('pelvis',   ('pelvis', 'hip')),
+    ('torso',    ('spine', 'breast', 'rib', 'waist', 'chest')),
 ]
+
+
 def region_of(bone):
+    b = (bone or '').lower()
+    # Character Creator's `*ShareBone` helpers blend two regions and own very
+    # few vertices; `CC_Base_L_ElbowShareBone` would be caught by the `elbow`
+    # key that the droid's rig needs and would move a sliver of the SHIPPED
+    # samurai's arm out of `top_mat@torso` (shadowed) into `top_mat@forearm`
+    # (lamp). They keep the torso fallback they have always had.
+    if 'share' in b:
+        return 'torso'
     for name, keys in REGIONS:
-        if any(k in bone for k in keys): return name
+        if any(k in b for k in keys): return name
     return 'torso'
 
 
@@ -95,9 +114,18 @@ def bone_world(path_root_models_parent, name):
     return None if mid is None else matrix(mid)
 
 
-def skinned_objects(path, verbose=True, attach=None, stance=1.0, plumb=0.0):
-    """-> [{'name','verts','faces','mat','uv'}] with the skin applied."""
+def skinned_objects(path, verbose=True, attach=None, stance=1.0, plumb=0.0,
+                    at_time=None):
+    """-> [{'name','verts','faces','mat','uv'}] with the skin applied.
+
+    `at_time` samples the pack's ANIMATION at that many seconds instead of
+    using the bones as they stand. A pack with no curves ignores it."""
     root, _ = parse(path)
+    curves, duration = read_curves(root) if at_time is not None else ({}, 0.0)
+    if at_time is not None and verbose:
+        print('  animation %s  (%.2fs, %d animated bones)'
+              % ('at %.3fs' % at_time if curves else 'ABSENT - static pose',
+                 duration, len(curves)))
     objects, conns = root.find('Objects'), root.find('Connections')
     models, geos, clusters, skins = {}, {}, {}, set()
     for n in objects.kids:
@@ -133,11 +161,15 @@ def skinned_objects(path, verbose=True, attach=None, stance=1.0, plumb=0.0):
         elif a in geos and b in models:     geo_model[a] = b
     parent_of = node_parent
 
+    def _localprops(mid):
+        p = _props70(models[mid][1])
+        return pose_props(p, curves.get(mid), at_time) if curves else p
+
     cache = {}
     def world(mid, seen=()):
         if mid in cache: return cache[mid]
         if mid not in models or mid in seen: return np.eye(4)
-        M = _matrix(_props70(models[mid][1]))
+        M = _matrix(_localprops(mid))
         p = parent_of.get(mid)
         out = (world(p, seen + (mid,)) @ M) if p in models else M
         cache[mid] = out
@@ -324,11 +356,43 @@ def bake_colors(objs, texdir, emissive=0.85, verbose=True):
     for f in os.listdir(texdir):
         for kind in ('BaseColor', 'Emissive'):
             if '_%s.' % kind in f:
-                m = f.split('_mat_')[0] + '_mat'
+                # The texture's STEM, i.e. the name with `_BaseColor.jpg` taken
+                # off: `armor_mat_BaseColor.jpeg` -> `armor_mat`,
+                # `DROID_Body_BaseColor.jpg` -> `DROID_Body`. This used to be
+                # `f.split('_mat_')[0] + '_mat'`, which encoded the SAMURAI's
+                # naming and nothing else. A pack that does not spell its maps
+                # that way produced a key like `DROID_Body_BaseColor.jpg_mat`,
+                # matched no material, hit the `continue` below and left every
+                # vertex on the 150.0 fallback - a uniform mid-grey model with
+                # ZERO colour spread, and not one word of warning. Hence also
+                # the unmatched-material report at the end of this function.
+                stem = f[:f.index('_%s.' % kind)]
                 im = Image.open(os.path.join(texdir, f)).convert('RGB')
                 if max(im.size) > 1024: im.thumbnail((1024, 1024))
-                tex[(m, kind)] = np.asarray(im).astype(np.float32)
+                tex[(stem, kind)] = np.asarray(im).astype(np.float32)
     if verbose: print('  textures: %s' % ', '.join(sorted({k[0] for k in tex})))
+
+    stems = sorted({k[0] for k in tex})
+
+    def stem_for(m):
+        """the texture stem a material name refers to.
+
+        Packs label the two ends differently: the samurai's material `armor_mat`
+        has `armor_mat_BaseColor`, the droid's material `Body` has
+        `DROID_Body_BaseColor` - the same part, with the pack's name bolted on.
+        Exact first, then the stem's trailing token, then any stem ending in the
+        material name, all case-insensitively."""
+        if not m: return None
+        for st in stems:
+            if st == m: return st
+        ml = m.lower()
+        for st in stems:
+            if st.lower().rsplit('_', 1)[-1] == ml: return st
+        for st in stems:
+            if st.lower().endswith(ml): return st
+        return None
+
+    missed = set()
     for o in objs:
         uv = o.get('uv')
         F = o['faces']
@@ -336,17 +400,20 @@ def bake_colors(objs, texdir, emissive=0.85, verbose=True):
         mats = [m or '' for m in o['mat']]
         if uv is not None:
             for m in sorted(set(mats)):
-                base = tex.get((m, 'BaseColor'))
+                st = stem_for(m)
+                base = tex.get((st, 'BaseColor')) if st else None
                 if base is None:
                     if o['name'] == 'katana': base = tex.get(('weapon_mat', 'BaseColor'))
-                    if base is None: continue
+                    if base is None:
+                        missed.add('%s/%s' % (o['name'], m) if m else o['name'])
+                        continue
                 sel = np.array([x == m for x in mats])
                 if o['name'] == 'katana': sel = np.ones(len(F), bool)
                 h, w = base.shape[:2]
                 u = np.clip(uv[sel][..., 0], 0, 1); v = np.clip(1 - uv[sel][..., 1], 0, 1)
                 xi = np.clip((u*(w-1)).astype(int), 0, w-1); yi = np.clip((v*(h-1)).astype(int), 0, h-1)
                 c = base[yi, xi]
-                ek = ('weapon_mat', 'Emissive') if o['name'] == 'katana' else (m, 'Emissive')
+                ek = ('weapon_mat', 'Emissive') if o['name'] == 'katana' else (st, 'Emissive')
                 em = tex.get(ek)          # `or` on arrays is ambiguous: index, do not fall through
                 if em is not None:
                     eh, ew = em.shape[:2]
@@ -354,6 +421,9 @@ def bake_colors(objs, texdir, emissive=0.85, verbose=True):
                     c = np.clip(c + em[ye, xe]*emissive, 0, 255)
                 col[sel] = c
         o['vcol'] = col
+    if missed and verbose:
+        print('  WARNING: no BaseColor for %d material(s) - left flat grey: %s'
+              % (len(missed), ', '.join(sorted(missed))))
     return objs
 
 
@@ -412,9 +482,12 @@ if __name__ == '__main__':
                     help='split each material by body region (top_mat@head, top_mat@forearm ...)')
     ap.add_argument('--attach', action='append', default=[],
                     help='OBJECT:BONE - nudge a loose prop onto a bone, e.g. katana:CC_Base_R_Hand')
+    ap.add_argument('--at-time', type=float, default=None, metavar='SECONDS',
+                    help="sample the pack's animation at this time instead of the bind pose")
     a = ap.parse_args()
     print('skinning %s' % os.path.basename(a.fbx))
-    objs = skinned_objects(a.fbx, attach=a.attach, stance=a.stance, plumb=a.plumb)
+    objs = skinned_objects(a.fbx, attach=a.attach, stance=a.stance, plumb=a.plumb,
+                           at_time=a.at_time)
     if a.bake: bake_colors(objs, a.bake)
     g, v, t = write_obj(objs, a.out, regions=a.regions)
     allv = np.concatenate([o['verts'] for o in objs])

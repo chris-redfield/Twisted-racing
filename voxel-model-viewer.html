@@ -47,6 +47,18 @@
 <script src="assets/enemies/samurai-96.js"></script>
 <script src="assets/enemies/samurai-144.js"></script>
 <script src="assets/enemies/samurai-192.js"></script>
+<!-- THE DROID (tools/figures/droid.json -> car_voxelize.py -> SPRITEVOX).
+     The first pack here whose POSE LIVES IN ANIMATION CURVES rather than in its
+     bones: 1630 of them, a 16.13s take holding a walk cycle (0-6.1s, period
+     1.167s, loops bit-for-bit) and then a standing idle. Skinned the samurai's
+     way it comes out as a 266-unit-wide T-pose, so tools/fbx_anim.py evaluates
+     the curves and fbx_skin.py --at-time 10.0 takes the idle as the base the
+     walk rig swings on. See .shots/droid-anim.html for the motion itself.
+     His textures are nearly monochrome (luminance spread 54 against the
+     samurai's 122, saturation 1.8 against 63.7), so the ROLES carry all the
+     contrast here - the texture would have been one flat smear. -->
+<script src="assets/enemies/droid-96.js"></script>
+<script src="assets/enemies/droid-144.js"></script>
 <!-- THE TURRETS (tools/turrets/*.json -> window.VOXTURRETS). Same format again,
      from two asset packs with nothing else in common: turret-01 shipped an OBJ
      with three named objects, turret-02 shipped FBX only, seven parts, six

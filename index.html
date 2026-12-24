@@ -31,6 +31,11 @@
      FIGURE, not a sentry variant: foe.js keys meshes and sheets by SPRITEVOX
      name, so spawnFoe's `vox` argument is all that fields him. -->
 <script src="assets/enemies/samurai-144.js"></script>
+<!-- THE 2D FOE PATH IS LIVE BUT UNUSED. assets/enemies/bear-2d.js is packed
+     and kept, and foe.js's foeSpriteSheet() still reads FOE_SPRITES, but the
+     pink bear is out of the city (CITY_BEARS.ON is false) so his 234 KB of
+     base64 is not loaded. To put a 2D foe back, add its <script> here and
+     turn its block on in config.js - see CITY_BEARS. -->
 <script src="assets/enemies/turret1-64.js"></script>
 <script src="assets/enemies/turret2-64.js"></script>
 <script src="foe.js"></script>
@@ -1372,6 +1377,7 @@ function cityStep(dt){
   if(!(dcq && dcq.inside)) citySentries();   // foe.js: scatter them by block, cull what you left
   cityWalkers();                   // ...and the SEPARATE moving population (FOE_WALK)
   citySamurai();                   // ...and the four samurai at the city's gate (CITY_SAMURAI)
+  cityBears();                     // a no-op while CITY_BEARS.ON is false - the 2D foe path, kept
   foeRam();                        // ...and a car that drives into one
   if(onFoot) for(const c of cars){
     if(c.isPlayer || c.dead) continue;

@@ -9,6 +9,13 @@ src, out = sys.argv[1], sys.argv[2]
 yaws = int(sys.argv[3]) if len(sys.argv) > 3 else 6
 CELL = int(sys.argv[4]) if len(sys.argv) > 4 else 300
 UP = (sys.argv[5] if len(sys.argv) > 5 else 'z').lower()   # 'z' or 'y' (FBX packs are Y-up)
+# 6th arg 'bymat': ignore the .mtl and give every MATERIAL its own colour. A
+# Sketchfab OBJ pack often declares `mtllib x.mtl` and then does not ship the
+# file - the notfreedom download is 73 textures and no .mtl - so the whole
+# model renders one flat grey and you cannot see which part is which. The carve
+# recipes key off material names anyway, so this is the view that matters when
+# deciding what each one should become.
+BYMAT = len(sys.argv) > 6 and sys.argv[6].lower() == 'bymat'
 
 mats, cur = {}, None
 mtl = os.path.splitext(src)[0] + '.mtl'
@@ -19,7 +26,15 @@ if os.path.exists(mtl):
         if w[0] == 'newmtl': cur = w[1]; mats[cur] = (170, 170, 170)
         elif w[0] == 'Kd' and cur: mats[cur] = tuple(int(float(x)*255) for x in w[1:4])
 
+def _hue(i, n):
+    """evenly spaced, mid-value so the shading still reads on top of it"""
+    h = (i/max(1, n))*6.0; c = 200; x = int(c*(1 - abs(h % 2 - 1))); k = int(h) % 6
+    r, g, b = [(c,x,0),(x,c,0),(0,c,x),(0,x,c),(x,0,c),(c,0,x)][k]
+    return (r+45, g+45, b+45)
+
 V, VC, tris, cols, names = [], [], [], [], []
+seen = {}                     # material -> first-seen index, for BYMAT colours
+matof = []                    # the material of each triangle
 mat = 'default'
 for ln in open(src):
     w = ln.split()
@@ -28,12 +43,19 @@ for ln in open(src):
         V.append([float(x) for x in w[1:4]])
         # `v x y z r g b` - the extended form, written when colours are baked
         VC.append([float(x) for x in w[4:7]] if len(w) >= 7 else None)
-    elif w[0] == 'usemtl': mat = w[1]
+    elif w[0] == 'usemtl':
+        mat = w[1]
+        if mat not in seen: seen[mat] = len(seen)
     elif w[0] == 'o': names.append(w[1])
     elif w[0] == 'f':
         idx = [int(t.split('/')[0]) - 1 for t in w[1:]]
         for i in range(1, len(idx) - 1):
             tris.append([idx[0], idx[i], idx[i+1]]); cols.append(mats.get(mat, (170,170,170)))
+            matof.append(mat)
+if BYMAT:
+    cols = [_hue(seen.get(m, 0), len(seen)) for m in matof]
+    print('by material: ' + ', '.join('%s=#%02x%02x%02x' % (m, *_hue(i, len(seen)))
+                                      for m, i in sorted(seen.items(), key=lambda kv: kv[1])))
 V = np.array(V)
 if UP == 'y':                      # swap into Z-up so the rest of this reads straight
     V = V[:, [0, 2, 1]]; V[:, 1] *= -1

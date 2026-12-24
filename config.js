@@ -930,6 +930,45 @@ const CITY_SAMURAI = {
                           // the movers or the standers (the FOE_POP.SEED rule)
 };
 
+// 3e-iv. THE PINK BEARS - the first foe that is ARTWORK and not a model.
+//
+// No mesh, no carve, no bake: assets/pink-bear-sprite-sheet.png is a 16-cell
+// hand-drawn turnaround, packed by tools/sprite_sheet_2d.py into
+// assets/enemies/bear-2d.js and drawn by foe.js's foeSpriteSheet(), which
+// hands the billboard the same {cv, n, fw, fh, vsc, ax, ay} a baked voxel
+// sheet has. Everything downstream - the hit flash, the fog, the ASCII pass,
+// the driving pane - is the shared path.
+//
+// WHAT A TURNAROUND CANNOT DO. It has 16 yaws and ONE pose. There are no leg
+// frames, so FOE_RIG has nothing to swing and a walking bear would glide along
+// perfectly upright. FOE_SPRITE_BOB below is the cheap stand-in; real walk
+// frames would have to be drawn, 16 yaws x N poses, and nothing here can
+// invent them from one picture.
+//
+// OFF SINCE 2026-12-24, and off by removing him rather than by deleting the
+// machinery: the experiment worked, the bear just is not in the game. TO BRING
+// A 2D FOE BACK, two steps, because one is not enough:
+//   1. set ON below (and SPRITE, if it is not the bear),
+//   2. add its <script> back to index.html - the art is NOT loaded now, so ON
+//      alone gets you nothing and foeSpriteSheet() quietly returns null.
+// Everything else is still in place and still tested: the packer
+// (tools/sprite_sheet_2d.py), the draw path (foe.js foeSpriteSheet /
+// foeSpriteCol and the branches in drawFoeBillboard and drawFoe2D), the
+// spawner (cityBears), and tools/selftest_bear.js, which covers the whole path
+// whether this is on or off.
+const CITY_BEARS = {
+  ON:     false,
+  SPRITE: 'bear',         // the FOE_SPRITES key, NOT a SPRITEVOX one
+  COUNT:     4,           // same four-at-the-gate staging as the samurai
+  BLOCKS:    6,
+  SPD:    24.0,           // a little slower than the samurai's 30: he is squat
+  SEED:   8807,           // his own stream (the FOE_POP.SEED rule again)
+};
+// How far a 2D foe rises on the ball of his stride, in WORLD units, scaled by
+// distance like everything else. 0 turns it off. Small on purpose: a sprite
+// with no leg frames that bounces hard reads as a bug, not as walking.
+const FOE_SPRITE_BOB = 0.55;
+
 const FOE_WALK = {
   ON:     true,    // false = no movers at all; the standing city is unaffected
   MEAN:      5,    // movers per block, on average. THE KNOB, and it is its own.
