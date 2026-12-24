@@ -47,9 +47,12 @@ ok('index.html does not load his art',
 ok('so nothing registered a sprite', E('typeof FOE_SPRITES === "undefined" || !FOE_SPRITES.bear') === true);
 E('stage = "run"'); E('startMatch(1)'); frame(1); E('skipToCity()'); frame(30);
 ok('and no bear walks the city', E('foes.filter(f => f.sprite).length') === 0);
-ok('while the samurai still do - removing him disturbed nothing',
-   E('foes.filter(f => f.melee).length') === E('CITY_SAMURAI.COUNT'),
-   E('foes.filter(f => f.melee).length') + ' samurai');
+ok('while the four GATE samurai still do - removing him disturbed nothing',
+   // by key, not by f.melee: since FOE_KINDS the general population carries
+   // samurai as well, so "every melee foe" is no longer the gate crowd
+   E('foes.filter(f => f.key && String(f.key).indexOf("samurai:") === 0).length') === E('CITY_SAMURAI.COUNT'),
+   E('foes.filter(f => f.key && String(f.key).indexOf("samurai:") === 0).length') + ' at the gate, '
+   + E('foes.filter(f => f.melee).length') + ' melee in all');
 
 head('the packed art is still good (loaded here, not by the game)');
 E(fs.readFileSync(path.join(ROOT, 'assets', 'enemies', 'bear-2d.js'), 'utf8'));

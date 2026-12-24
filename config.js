@@ -953,6 +953,35 @@ const RC_SCALE = 0.5;
 // his own carve (tools/figures/samurai.json, from a Sketchfab FBX by way of
 // tools/fbx_skin.py), and foe.js already keys meshes and sheets by SPRITEVOX
 // name, so spawnFoe's `vox` argument is all it takes to field him.
+// 3e-i-b. WHAT THE CITY'S POPULATION IS MADE OF.
+//
+// For a long time every planned enemy in the city was a sentry, because a
+// sentry was the only model. There are three now, so the standers (FOE_POP)
+// and the walkers (FOE_WALK) draw from this instead of all being the same man.
+//
+// PICKED BY HASH, NOT BY THE PLANNER'S RNG. foeChunkPlan and walkChunkPlan lay
+// their people out from a seeded stream, and drawing one more number from it
+// per person would shift every position after it - the FOE_POP.SEED rule that
+// CITY_SAMURAI/BEARS/DROIDS each keep their own stream to avoid. The model is
+// hashed from the plan KEY instead, so it is stable for a given spot across
+// unload and reload, and adding or reweighting models moves nobody.
+//
+// W is a relative weight, so these do not have to sum to anything. A model
+// whose carve is not loaded is skipped and its weight shared out among the
+// rest, which is what keeps this safe to edit without touching index.html.
+const FOE_KINDS = {
+  ON: true,
+  LIST: [
+    { VOX: 'sentry@96',   W: 3 },  // still the common one: he IS the city's guard
+    { VOX: 'samurai@144', W: 1, MELEE: true },  // katana, not a bolt - see FOE_SWING
+    { VOX: 'droid@144',   W: 1 },
+  ],
+  // The quest squads are deliberately NOT mixed: the bunker's ring and the
+  // datacenter picket are formations, and a formation of three different
+  // bodies reads as a crowd rather than as a guard detail. They stay sentries.
+  GUARDS: false,
+};
+
 const CITY_SAMURAI = {
   ON:     true,
   VOX:    'samurai@144',  // the middle carve. 96 loses the lamellar banding at

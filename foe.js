@@ -164,6 +164,41 @@ let FOE_VOX = 'sentry@96';
 // More than one model can be loaded at a time - two carves of the same drawing at
 // different resolutions, or eventually different enemies - so meshes and baked
 // sheets are both keyed by the SPRITEVOX name. foeVoxName() picks the default.
+// ------------------------------------------------- what KIND of enemy this is
+// Three models now instead of one. The city's standers and walkers each pick
+// from FOE_KINDS by hashing their own plan key, so the choice is stable for a
+// spot and costs the planners' rng stream nothing - see the note on FOE_KINDS.
+//
+// A kind whose carve is not loaded is dropped and its weight shared out, so a
+// recipe can be listed before its <script> is, and removing a model's script
+// degrades to the remaining ones instead of spawning nothing.
+function foeKindList(){
+  if(typeof FOE_KINDS === 'undefined' || !FOE_KINDS.ON || !FOE_KINDS.LIST) return null;
+  if(typeof SPRITEVOX === 'undefined' || !SPRITEVOX) return null;
+  const out = [];
+  for(const e of FOE_KINDS.LIST) if(e.W > 0 && SPRITEVOX[e.VOX]) out.push(e);
+  return out.length ? out : null;
+}
+// `u` is a number in [0,1) - hash3 of the plan's own coordinates.
+function foeKindAt(u){
+  const list = foeKindList();
+  if(!list) return null;
+  let tot = 0;
+  for(const e of list) tot += e.W;
+  let r = u*tot;
+  for(const e of list){ r -= e.W; if(r < 0) return e; }
+  return list[list.length - 1];
+}
+// Put a kind onto a foe. `melee` is a property of the MODEL, not of where it
+// was spawned: a samurai carries a katana wherever he stands, and without this
+// a samurai in the general population would fire bolts out of a sword.
+function foeKindApply(f, kind){
+  if(!f || !kind) return f;
+  f.vox = kind.VOX;
+  if(kind.MELEE) f.melee = true;
+  return f;
+}
+
 const foeMeshIdx = Object.create(null);
 function foeVoxName(want){
   if(typeof SPRITEVOX === 'undefined' || !SPRITEVOX) return null;
@@ -586,13 +621,21 @@ function foeRow(sp, pose, flash){ return pose*sp.fh; }
 // One sheet a frame: the first with anything left takes the whole budget, so the
 // first-person sheet and the driving sheet never charge for the same frame.
 function foeWarm(){
-  const k = foeVoxName();
-  const a = foeSheets[k], b = foeSheets2D[k];
-  // the common case by far: both sheets full, nothing to do, and no reason to
-  // walk the ledgers or the foe list to find that out.
-  if(!(a && a.left) && !(b && b.left)) return;
+  // EVERY sheet that exists, not just the default model's. This used to read
+  // foeSheets[foeVoxName()] alone, which was right while a sentry was the only
+  // thing in the city - and silently wrong the moment FOE_KINDS put samurai
+  // and droids in the general population, because their sheets were then never
+  // filled in the background at all. They still WORKED, because the draw path
+  // bakes the one cell it needs on demand, so the only symptom was the thing
+  // this whole mechanism exists to prevent: a long frame the first time each
+  // new angle came into view, for the life of the run.
+  const sheets = [];
+  for(const n in foeSheets)   if(foeSheets[n]   && foeSheets[n].left)   sheets.push(foeSheets[n]);
+  for(const n in foeSheets2D) if(foeSheets2D[n] && foeSheets2D[n].left) sheets.push(foeSheets2D[n]);
+  // the common case by far: every sheet full, nothing to do.
+  if(!sheets.length) return;
   const walking = foes.some(f => f.walk);
-  for(const sp of [a, b]){
+  for(const sp of sheets){
     if(!sp || !sp.left) continue;
     const poses = walking ? sp.poses : 1;
     let budget = FOE_RIG.WARM;
@@ -1173,7 +1216,12 @@ function foeChunkPlan(k, side){
       const p = foeSpot(b, rng, placed), a = rng.range(0, Math.PI*2);  // drawn either
       if(!p) continue;                       // way, so one bad spot cannot shift the rest
       placed.push(p);
-      plan.push({ key: key + ':' + bi + ':' + i, x:p.x, y:p.y, a, ck:key });
+      // WHICH MODEL. Hashed off this chunk and index rather than drawn from
+      // `rng`, so the three kinds can be reweighted without moving a single
+      // sentry - see FOE_KINDS. k and bi*64+i keep it distinct per spot.
+      const kind = foeKindAt(hash3(k, side > 0 ? 1 : 2, bi*64 + i + 1));
+      plan.push({ key: key + ':' + bi + ':' + i, x:p.x, y:p.y, a, ck:key,
+                  kind: kind || null });
     }
   });
   foePlans.set(key, plan);
@@ -1205,7 +1253,8 @@ function citySentries(){
     for(const p of foeChunkPlan(k, side)){
       if(foeLive.has(p.key) || foeKilled.has(p.key)) continue;
       if(Math.hypot(p.x - T.x, p.y - T.y) > FOE_POP.KEEP) continue;
-      const f = p.turret ? spawnTurret(p.x, p.y, p.a, p.turret) : spawnFoe(p.x, p.y, p.a);
+      const f = p.turret ? spawnTurret(p.x, p.y, p.a, p.turret)
+                         : foeKindApply(spawnFoe(p.x, p.y, p.a), p.kind);
       f.key = p.key; f.ck = p.ck;
       if(p.turret){
         // spawnFoe PUSHES; spawnTurret only builds. That asymmetry is deliberate -
@@ -1299,7 +1348,16 @@ function walkAt(rt, t){
   else if(u < 2*legT + pauseT)       { f = 1 - (u - legT - pauseT)/legT; dir = -1; }
   else                               { f = 0;                           dir =  0; }
   const s = rt.s0 + rt.span*f;
-  const p = ringPoint(rt.ring, s, dir || rt.lastDir || 1);
+  // WHICH WAY HE IS FACING, and the sign of `span` is half of it. `dir` is
+  // where he is in the there-and-back cycle (+1 out, -1 returning), NOT which
+  // way round the ring that is: `span` is a SIGNED arc, so a route drawn with
+  // a negative span walks towards DECREASING s on its outbound leg. Passing
+  // `dir` alone had ringPoint face him along increasing s regardless, so every
+  // negative-span walker moonwalked - measured, 23 of 23 of them, while all 17
+  // positive-span and all 32 loop walkers were right. About a third of the
+  // city's movers, and it predates the droid by a long way; he was just the
+  // first model distinctive enough from behind for anyone to notice.
+  const p = ringPoint(rt.ring, s, (dir || rt.lastDir || 1)*Math.sign(rt.span || 1));
   // The rig's phase has to run on distance WALKED, not on f, or the feet skate
   // at one end of the arc and sprint at the other. Total distance walked is the
   // whole cycles plus how far into this one, and a cycle is two lengths of arc.
@@ -1341,7 +1399,11 @@ function walkChunkPlan(k, side){
       const rt = { key: 'w' + key + ':' + bi + ':' + i, ck: key, ring,
                    s0: start, span: signed, arc, loop: !!reason.loop,
                    spd: FOE_WALK.SPD*reason.spd, pause: FOE_WALK.PAUSE*reason.pause,
-                   t0: bk*997, reason: reason.name };
+                   t0: bk*997, reason: reason.name,
+                   // which model walks this route. Hashed, not drawn from
+                   // `rng`, for the reason in FOE_KINDS; the +1 and the 64
+                   // keep it distinct from the standers' hash on the same k.
+                   kind: foeKindAt(hash3(k, side > 0 ? 3 : 4, bi*64 + i + 1)) || null };
       // SHRINK TO FIT rather than reject. A ring has four corners and on an odd
       // lot one of them lands inside the footprint or on the barrier; the longer
       // the arc, the likelier it samples a bad one. Throwing the route away
@@ -1415,7 +1477,7 @@ function cityWalkers(){
       if(walkLive.has(rt.key) || foeKilled.has(rt.key)) continue;
       const p = walkAt(rt, matchTime);             // where it should be RIGHT NOW
       if(Math.hypot(p.x - T.x, p.y - T.y) > FOE_WALK.KEEP) continue;
-      const f = spawnFoe(p.x, p.y, p.a);
+      const f = foeKindApply(spawnFoe(p.x, p.y, p.a), rt.kind);
       f.key = rt.key; f.ck = rt.ck; f.route = rt; f.reason = rt.reason;
       f.phase = p.phase; f.walk = p.walk;
       walkLive.add(rt.key);
